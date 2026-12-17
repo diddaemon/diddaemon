@@ -97,11 +97,8 @@ export function* requestApply(net: Net, work: Work): Operation<Step> {
   const hab = rootHab(net, payload.root);
   refuseUnreachable(net, hab, payload.members);
   if (!work.met) {
-    if (holderLearned(net, work, payload) === "wait") return "wait";
     const member = localGroupMember(l.hby, hab.pre).pre!;
-    if (!l.runtime.postman.canReach(member, payload.holder)) {
-      throw new PermanentError("Unknown recipient: no route to the holder");
-    }
+    if (holderLearned(net, work, payload, member) === "wait") return "wait";
     work.step = "delivering";
     yield* deliver(
       l.runtime,

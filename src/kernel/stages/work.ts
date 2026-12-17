@@ -54,6 +54,9 @@ export interface Work {
   grant?: string;
   /** Whether this run asked keri-ts to resolve the holder's OOBIs. */
   resolving?: boolean;
+  /** How many times this run learned the holder again, and not before when it tries next. */
+  learnTries?: number;
+  learnAfter?: Date;
   /** Whether this run learned the holder, delivered the introduction and pinned the schema. */
   met?: boolean;
   /** The request's Apply this run proposed, so a poll before keri-ts shows it never makes two. */

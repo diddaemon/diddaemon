@@ -24,6 +24,7 @@ import {
   summary,
   TRANSIENT_OOBI,
 } from "../lane.ts";
+import { retryAt } from "../../core/flow/backoff.ts";
 import { anchorStep, refuseUnreachable, rootHab } from "./anchor.ts";
 import type { Net, Step, Work } from "./work.ts";
 
@@ -63,14 +64,22 @@ export function pinSchema(net: Net, payload: { schema_raw: string }): void {
 
 /**
  * Learn the holder group's current KEL and its route from its OOBI, and the holder's agent from
- * its controller OOBI: `ready` once both resolved, `wait` while they have not. Both OOBIs are
- * resolved afresh on every run: without the holder's current KEL the agent escrows the group's
- * end-role reply and cannot send to it.
+ * its controller OOBI, until `member` (the account's local member) can reach the holder: `next`
+ * then, `wait` while they resolve or before the next try. Both OOBIs are resolved afresh on every
+ * run: without the holder's current KEL the agent escrows the group's end-role reply and cannot
+ * send to it.
+ *
+ * An OOBI that resolved without a route is not final. An edge-led account is ready once custody
+ * joins its root, and its browser names the CustodyAgent the root's `mailbox` only after that, so
+ * until then the holder's OOBI serves the root's KEL and no end role. That, and an OOBI that failed
+ * in transport, is learned again after a growing pause ({@link relearn}) until the operation's
+ * deadline, which then fails it with the last reason.
  */
-export function holderLearned(net: Net, work: Work, payload: Holder): Step {
+export function holderLearned(net: Net, work: Work, payload: Holder, member: string): Step {
   const l = net.lane;
   const urls = [payload.oobi, payload.agent.oobi];
   if (!work.resolving) {
+    if (work.learnAfter && net.clock.now() < work.learnAfter) return "wait";
     for (const url of urls) beginOobi(l.oobis, url);
     work.resolving = true;
   }
@@ -83,14 +92,24 @@ export function holderLearned(net: Net, work: Work, payload: Holder): Step {
       continue;
     }
     if (TRANSIENT_OOBI.test(status.reason)) {
-      work.resolving = false;
+      relearn(net, work);
       throw new Error(`The holder's OOBI ${url} failed: ${status.reason}`);
     }
     // Our own host refused the OOBI: it knows no such holder, and will not later.
     throw new PermanentError(`Unknown recipient: the holder's OOBI ${status.reason}`);
   }
   work.step = phase;
-  return phase === "resolved" ? "next" : "wait";
+  if (phase !== "resolved") return "wait";
+  if (l.runtime.postman.canReach(member, payload.holder)) return "next";
+  relearn(net, work);
+  throw new Error("The holder is not reachable yet: its OOBI gave no route to the holder's root");
+}
+
+/** Learn the holder again after a pause that doubles with each try. */
+function relearn(net: Net, work: Work): void {
+  work.resolving = false;
+  work.learnTries = (work.learnTries ?? 0) + 1;
+  work.learnAfter = retryAt(net.clock.now(), work.learnTries);
 }
 
 /**
@@ -126,11 +145,8 @@ export function* holderGrant(net: Net, work: Work): Operation<Step> {
 /** Meet the holder, then propose the Grant; `wait` while the holder is not yet learned. */
 function* proposeGrant(net: Net, work: Work, hab: Hab, payload: IssuePayload): Operation<Step> {
   const l = net.lane;
-  if (holderLearned(net, work, payload) === "wait") return "wait";
   const member = localGroupMember(l.hby, hab.pre).pre!;
-  if (!l.runtime.postman.canReach(member, payload.holder)) {
-    throw new PermanentError("Unknown recipient: no route to the holder");
-  }
+  if (holderLearned(net, work, payload, member) === "wait") return "wait";
   work.step = "introduction";
   yield* deliver(
     l.runtime,

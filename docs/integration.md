@@ -746,10 +746,15 @@ What a caller must handle:
   exchange's KRAM deadline (above); a revocation 10 minutes after it opened; an enrollment still
   waiting for the lead's signed inception when its sign-up's email proof expires (15 minutes after
   the sign-up; a delivered event that is not the expected inception is not told apart and ends there
-  too). A rotation ends at the deadline its opener sets: the recovery proof's expiry, or 15 minutes
-  after a password change's request; one that fails leaves the root as it was, the old password
-  working, and custody has signed nothing for it. There is no count of repeated errors. `failed` is
-  final and answers 200 like any finished operation; no route retries it. The reads that show it:
+  too). A holder that is ready but not yet reachable is not an unknown recipient: an edge-led
+  account is ready before its browser names its agent the root's `mailbox`, and until then the
+  holder's OOBI gives no route. The issuance or request learns the holder again after a growing
+  pause, and one still without a route at its deadline fails with
+  `Gave up: the deadline {time} passed: The holder is not reachable yet: ...`. A rotation ends at
+  the deadline its opener sets: the recovery proof's expiry, or 15 minutes after a password change's
+  request; one that fails leaves the root as it was, the old password working, and custody has
+  signed nothing for it. There is no count of repeated errors. `failed` is final and answers 200
+  like any finished operation; no route retries it. The reads that show it:
   `GET /v1/credential-operations/{op}`, `GET /v1/issuer/credentials` (`state: failed`, `reason`; a
   failed revocation reads `failed` with `Revocation failed: ...`, and the credential's registry
   state is then uncertain), `GET /v1/verifier/requests/{id}` (`state: failed`, top-level `reason`,

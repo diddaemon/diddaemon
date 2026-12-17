@@ -93,6 +93,22 @@ function authored(
     .map((body) => body.said!);
 }
 
+/**
+ * The issuance's row once its agent reports that it waits on the holder's route, or once it ends.
+ */
+function* waitOnRoute(world: World, id: string): Operation<Row> {
+  let row: Row | undefined;
+  yield* untilAsync(
+    async () => {
+      row = await run(() => rowOf(world, id));
+      return row.status !== "open" || /no route to the holder/.test(row.last_error ?? "");
+    },
+    "the issuance to wait on the holder's route",
+    120_000,
+  );
+  return row!;
+}
+
 const issue = (device: Device) =>
   device.request("/v1/issuer/credentials", {
     schema: ADDRESS,
@@ -370,6 +386,73 @@ Deno.test({
         assert.equal(failed.body.state, "failed", JSON.stringify(failed.body));
         assert.match(failed.body.reason, /deadline/);
         assert.equal((yield* rowOf(world, id)).status, "failed");
+      } finally {
+        yield* holder.device.close();
+        yield* issuer.device.close();
+      }
+    });
+  },
+});
+
+Deno.test({
+  name: "an issuance to a holder whose root has not yet named its mailbox waits, learns the " +
+    "holder again, and completes once the root names it",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  fn: async () => {
+    await run(function* () {
+      const world = yield* openWorld();
+      const issuer = yield* enroll(world, "service");
+      const holder = yield* enroll(world, "edge");
+      const group = holder.device.role.hby.habs.get(holder.group)!;
+      try {
+        // The account is ready before its browser names the CustodyAgent the root's mailbox: the
+        // holder's OOBI resolves to the root's KEL with no route in it.
+        const issued = yield* issue(issuer.device);
+        assert.equal(issued.status, 202, JSON.stringify(issued.body));
+        const id: string = issued.body.operation_id;
+        const waiting = yield* waitOnRoute(world, id);
+        assert.equal(waiting.status, "open", `a missing route failed it: ${waiting.reason}`);
+        yield* prepareHolder(world, holder.device, holder.group, issuer.group);
+        yield* receive(holder.device, group);
+        const done = yield* poll(
+          () => issuer.device.request(issued.body.status_url),
+          (r) => r.body.state !== "pending",
+          "the issuance to end",
+        );
+        assert.equal(done.body.state, "issued", JSON.stringify(done.body));
+      } finally {
+        yield* holder.device.close();
+        yield* issuer.device.close();
+      }
+    });
+  },
+});
+
+Deno.test({
+  name: "an issuance to a holder whose root never names a route fails at its deadline, saying so",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  fn: async () => {
+    await run(function* () {
+      const world = yield* openWorld();
+      const issuer = yield* enroll(world, "service");
+      const holder = yield* enroll(world, "edge");
+      try {
+        const issued = yield* issue(issuer.device);
+        assert.equal(issued.status, 202, JSON.stringify(issued.body));
+        const id: string = issued.body.operation_id;
+        const waiting = yield* waitOnRoute(world, id);
+        assert.equal(waiting.status, "open", `a missing route failed it: ${waiting.reason}`);
+        world.deadlines.advance(CREDENTIAL_BUDGET_MS);
+        const failed = yield* poll(
+          () => issuer.device.request(issued.body.status_url),
+          (r) => r.body.state !== "pending",
+          "the issuance to fail at its deadline",
+          30_000,
+        );
+        assert.equal(failed.body.state, "failed", JSON.stringify(failed.body));
+        assert.match(failed.body.reason, /deadline .* passed: .*no route to the holder/);
       } finally {
         yield* holder.device.close();
         yield* issuer.device.close();

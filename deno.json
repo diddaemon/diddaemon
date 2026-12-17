@@ -10,7 +10,7 @@
     "test:runtime-process": "deno test --allow-run --allow-read --allow-env tests/runtime_process_test.ts",
     "test:runtime-worker": "deno test -A --unstable-ffi tests/runtime_worker_shutdown_test.ts tests/sql_effects_ownership_test.ts",
     "test:http-server": "deno test --allow-net=127.0.0.1 --allow-env --allow-sys=cpus,networkInterfaces,hostname --allow-read=node_modules --allow-ffi=node_modules tests/http_server_test.ts",
-    "test:all": "deno test -A --unstable-ffi tests/*_test.ts tests/ports/*_test.ts"
+    "test:all": "deno test -A --unstable-ffi tests/*_test.ts tests/ports/*_test.ts tests/app/*_test.ts"
   },
   "imports": {
     "@noble/hashes/argon2.js": "npm:@noble/hashes@2.4.0/argon2.js",

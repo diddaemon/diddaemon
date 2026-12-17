@@ -96,6 +96,8 @@ Deno.test({
         name: "Acme Org",
         capabilities: ["issue"],
         oobi: `${ORIGIN}/keri/agent/acme/${agent}/oobi/${root}/agent/${agent}`,
+        // An issuer's root OOBI with every end role it published, which another tenant pins it by.
+        registry_oobi: `${ORIGIN}/keri/agent/acme/${agent}/oobi/${root}`,
       }]);
       assert.deepEqual(directory.schemas.map((s) => [s.said, s.name, s.oobi]), [
         [ADDRESS, "address", `${ORIGIN}/v1/tenants/acme/oobi/${ADDRESS}`],

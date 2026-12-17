@@ -240,6 +240,22 @@ function* answer(lane: Lane, deps: Presenting["deps"], grant: string, apply: str
   });
 }
 
+/**
+ * Wait until the wallet's keri-ts dropped an expired Grant. Its issuance reads expired until
+ * KRAM's sweep removes the Grant; from then a read of it is refused with KRAM's lifetime reason.
+ */
+function* dropped(ops: Lane["ops"], grant: string) {
+  yield* until(() => {
+    try {
+      assert.equal(issuanceStatus(ops.issuance, grant).state, "expired");
+      return false;
+    } catch (error) {
+      if (error instanceof Error && /lifetime/.test(error.message)) return true;
+      throw error;
+    }
+  }, "the wallet to drop the expired Grant");
+}
+
 /** One open lifetime check: pending just before `deadline`, failed with `reason` once past it. */
 function* expiresAt(
   time: { set(at: number): void },
@@ -320,11 +336,7 @@ Deno.test({
         yield* refusedLate(() => acceptCredential(session, listed!), listed!.deadline);
         // keri-ts drops the Grant from its escrow at the same deadline; a read of it is then
         // refused with KRAM's lifetime reason, not as an unknown Grant.
-        yield* until(
-          () => !pendingGroupGrants(ops.issuance, { group: hab }).length,
-          "the wallet to drop the expired Grant",
-        );
-        assert.throws(() => issuanceStatus(ops.issuance, second.grant), /lifetime/);
+        yield* dropped(ops, second.grant);
 
         // A request, answered inside: the deadline is the Apply's date plus the lifetime; the
         // holder offers twenty seconds before it and the verifier records what it presented.
@@ -438,13 +450,10 @@ Deno.test({
           "expired",
         );
         // The offer leaves the client's list at the same moment, and keri-ts drops the Grant
-        // from the wallet's escrow: a read of the issuance is refused with KRAM's lifetime reason.
+        // from the wallet's escrow soon after: until KRAM's sweep the issuance reads expired, then a
+        // read of it is refused with KRAM's lifetime reason.
         assert.deepEqual(yield* call(() => listOffers(session)), []);
-        yield* until(
-          () => !pendingGroupGrants(ops.issuance, { group: lane.hab }).length,
-          "the wallet to drop the expired Grant",
-        );
-        assert.throws(() => issuanceStatus(ops.issuance, offered.grant), /lifetime/);
+        yield* dropped(ops, offered.grant);
         yield* expiresAt(
           time,
           asked.read,

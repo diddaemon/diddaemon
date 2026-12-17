@@ -214,10 +214,11 @@ export function refillPlan(mine: Holdings, theirs: Holdings): RefillPlan {
 }
 
 /** The account's agent answered a refill request with a status that is not OK. */
+/** The account's agent answered with an HTTP error: its status, never what the body said. */
 export class CustodyAnswerError extends Error {
   override name = "CustodyAnswerError";
-  constructor(readonly status: number, readonly body: string) {
-    super(`The account's agent answered ${status}: ${body}`);
+  constructor(readonly status: number) {
+    super(`The account's agent answered HTTP ${status}`);
   }
 }
 
@@ -341,7 +342,10 @@ export function refillRoutes(options: RefillRoutesOptions): RefillRoutes {
       sent = await send(path, route, attributes, payload);
     }
     const { response, said } = sent;
-    if (!response.ok) throw new CustodyAnswerError(response.status, await response.text());
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw new CustodyAnswerError(response.status);
+    }
     return await openAnswer(new Uint8Array(await response.arrayBuffer()), said);
   };
   const pull = async (lists: PullLists): Promise<Uint8Array> => {

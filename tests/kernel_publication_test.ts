@@ -345,12 +345,13 @@ Deno.test({
           "the revocation's publication to wait",
         );
         world.deadlines.advance(2 * CREDENTIAL_BUDGET_MS);
-        // The gateway's database refuses the report of the next answer: the role keeps the report
-        // and sends it again, and the operation, settled, is not failed meanwhile.
+        // The gateway's database refuses the report of the next answer, a 500 (whose body no reason
+        // quotes): the role keeps the report and sends it again, and the operation, settled, is not
+        // failed meanwhile.
         yield* call(() =>
           world.sql.unsafe(`
             CREATE FUNCTION refuse_blip() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
-              IF NEW.last_error LIKE '%blip%' THEN
+              IF NEW.last_error LIKE '%HTTP 500%' THEN
                 RAISE EXCEPTION 'simulated database failure';
               END IF;
               RETURN NEW;
@@ -504,7 +505,7 @@ Deno.test({
         yield* rowUntil(
           world,
           started.body.operation_id,
-          (row) => /registrar answered 403/.test(row.last_error ?? ""),
+          (row) => /registrar answered HTTP 403/.test(row.last_error ?? ""),
           "a refusal of the unknown publisher",
         );
         // The role's next start enrols the tenant's agents: the allowlist and their KELs.

@@ -909,7 +909,7 @@ async function reconcileWallet(session: Session, state: Held): Promise<void> {
     }
     forgetEdge(state.storage, session.apiBase, session.tenant, session.edge.aid);
     await deleteWallet(state, root);
-    throw new ApiError(403, error.body, null);
+    throw new ApiError(403, "The account's agent refused this device's edge: sign in again.", null);
   }
 
   state.custodyAnswered = {

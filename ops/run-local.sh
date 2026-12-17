@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Run diddaemon from this checkout on one machine, in email capture mode: the
 # local recipe of docs/integration.md section 9, with the HTTPS registry
-# source that lets tenant observers pull (and so verify across tenants).
+# source that lets tenant observers pull (and so verify across tenants). The
+# source keeps its port and its CA across restarts: a registry keeps the URL it
+# was made with, so credentials issued before a restart still verify after it.
 #
 # Usage: ops/run-local.sh [--reset]
 #   --reset  drop the database and the state directory first
@@ -12,7 +14,8 @@
 #
 # Steps: install the checkout's locked npm packages and build its web pages
 # (every start, so they match the commit), start the HTTPS listener of
-# ops/browser-registry-source.ts in front of the registry port, start
+# ops/local-registry-source.ts at $DIDDAEMON_REGISTRY_SOURCE_PORT in front of
+# the registry port, with the CA it made once in the state directory, start
 # `deno task start`, wait for GET /readyz, then stay in the foreground until
 # interrupted. Captured email:
 #   curl "$PUBLIC_ORIGIN/__test/emails?email=<address>@example.test"
@@ -33,6 +36,7 @@ esac
 : "${DIDDAEMON_AGENT_PORT:=8101}"
 : "${DIDDAEMON_CUSTODY_PORT:=8102}"
 : "${DIDDAEMON_REGISTRY_PORT:=8100}"
+: "${DIDDAEMON_REGISTRY_SOURCE_PORT:=8103}"
 : "${DIDDAEMON_ALLOWED_ORIGINS:=http://127.0.0.1:5173}"
 : "${DIDDAEMON_SIGNUP_GRANTS:=}"
 : "${DIDDAEMON_OPERATOR_INCEPTION:=}"
@@ -53,7 +57,7 @@ database_url="${DIDDAEMON_PG_ADMIN_URL%/*}/$DIDDAEMON_DATABASE"
 
 # 1. Refuse to start a second copy on the same ports.
 for port in "$DIDDAEMON_PORT" "$DIDDAEMON_AGENT_PORT" "$DIDDAEMON_CUSTODY_PORT" \
-  "$DIDDAEMON_REGISTRY_PORT"; do
+  "$DIDDAEMON_REGISTRY_PORT" "$DIDDAEMON_REGISTRY_SOURCE_PORT"; do
   if lsof -nP -iTCP:"$port" -sTCP:LISTEN > /dev/null 2>&1; then
     echo "Port $port is already in use" >&2
     exit 1
@@ -85,12 +89,13 @@ if ! ("${install[@]}" && npm run build:web) > "$setup" 2>&1; then
   exit 1
 fi
 
-# 4. The HTTPS source in front of the registry port; it writes {url, caFile}
-#    once it listens.
+# 4. The HTTPS source in front of the registry port, at its fixed port with the
+#    CA kept in the state directory; it writes {url, caFile} once it listens.
 source_file="$DIDDAEMON_STATE_DIR/registry-source.json"
 source_log="$DIDDAEMON_STATE_DIR/registry-source.log"
 rm -f "$source_file"
-deno run -A ops/browser-registry-source.ts "$DIDDAEMON_REGISTRY_PORT" "$source_file" \
+deno run -A ops/local-registry-source.ts "$DIDDAEMON_REGISTRY_SOURCE_PORT" \
+  "$DIDDAEMON_REGISTRY_PORT" "$DIDDAEMON_STATE_DIR/registry-tls" "$source_file" \
   > "$source_log" 2>&1 &
 source_pid=$!
 server=""

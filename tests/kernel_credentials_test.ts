@@ -57,6 +57,7 @@ import {
   openDevice,
   openIssuance,
   openWorld,
+  pendingGrants,
   prepareHolder,
   readPairing,
   SERVICE_ACCOUNT,
@@ -150,7 +151,7 @@ Deno.test({
         let grant: string | undefined;
         yield* until(
           () => {
-            grant = pendingGroupGrants(ops.issuance, { group: holderAccountHab })[0]?.grant;
+            grant = pendingGrants(holder, holderAccountHab)[0]?.grant;
             return !!grant;
           },
           "the Grant at the holder",
@@ -801,7 +802,7 @@ Deno.test({
         let grant: string | undefined;
         yield* until(
           () => {
-            grant = pendingGroupGrants(ops.issuance, { group: holderAccountHab })[0]?.grant;
+            grant = pendingGrants(holder, holderAccountHab)[0]?.grant;
             return !!grant;
           },
           "the Grant at the holder",
@@ -857,7 +858,6 @@ Deno.test({
         key: derived.signer.raw,
       });
       const holderAccount = yield* enroll(world, "edge");
-      const ops = holderAccount.device.role.runtime.operations!;
       const holderAccountHab = holderAccount.device.role.hby.habs.get(holderAccount.group)!;
       const edge = serviceAccount.device.edge.pre;
       const authorizedAt = function* () {
@@ -975,7 +975,7 @@ Deno.test({
         const issued = yield* issue();
         assert.equal(issued.status, 202, JSON.stringify(issued.body));
         yield* until(
-          () => pendingGroupGrants(ops.issuance, { group: holderAccountHab }).length > 0,
+          () => pendingGrants(holderAccount.device.role, holderAccountHab).length > 0,
           "the Grant at the holder",
           120_000,
         );

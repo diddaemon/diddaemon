@@ -19,18 +19,21 @@ import {
 import { createHabery } from "keri-ts/db/lmdb";
 import {
   addMailbox,
+  type AgentRuntime,
   approveGroupIssuanceExchange,
+  beginOobi,
   completeGroupMailbox,
   createAgentRuntime,
   endpointRoleAccepted,
   FetchHttpClient,
   groupIssuanceElection,
   type Hab,
+  type Habery,
   type HttpClient,
   issuanceStatus,
   messagize,
+  oobiStatus,
   pendingGroupGrants,
-  pinSchemaBytes,
   proposeGroupAdmit,
   proposeGroupMailbox,
   rejoinGroup,
@@ -41,6 +44,7 @@ import {
   systemClock,
   waitForGroupIpex,
 } from "keri-ts/runtime";
+import { escrowedSchemaOobis } from "../../src/keri/schemas.ts";
 import type { Agency, AgencyClock } from "../../src/agency/agency.ts";
 import { pinnedRoles, useGatewayIdentity, useRoleInternal } from "./internal.ts";
 import { type Clock, systemClock as hostClock } from "../../src/core/ports/clock.ts";
@@ -445,8 +449,10 @@ export function* openIssuance(
   issuer: { account: string; group: string },
   holder: Pick<IssuePayload, "holder" | "oobi" | "agent">,
   attributes: Record<string, unknown>,
+  schemaOobi?: string,
 ): Operation<string> {
   const id = crypto.randomUUID();
+  const schema_oobi = schemaOobi ?? (yield* issuerSchemaOobi(world, issuer.group));
   const members = yield* call(() =>
     world.sql<{ role: Member["role"]; aid: string }[]>`
       SELECT role, aid FROM account_members WHERE account_id=${issuer.account} ORDER BY position`
@@ -459,6 +465,7 @@ export function* openIssuance(
       payload: {
         schema: ADDRESS,
         schema_raw: bytesToBase64(address.raw),
+        schema_oobi,
         root: issuer.group,
         members: members.map(({ role, aid }) => ({ role, aid })),
         ...holder,
@@ -469,6 +476,15 @@ export function* openIssuance(
     })
   );
   return id;
+}
+
+/** The address schema's data OOBI at the issuer's own agent, as the issue route writes it. */
+function* issuerSchemaOobi(world: World, root: string): Operation<string> {
+  const [row] = yield* call(() =>
+    world.sql<{ aid: string; tenant: string }[]>`SELECT r.agent_aid AS aid, a.tenant
+      FROM role_agents r JOIN accounts a USING(account_id) WHERE r.role='agent' AND a.aid=${root}`
+  );
+  return `${world.origin}/keri/agent/${row.tenant}/${row.aid}/oobi/${ADDRESS}`;
 }
 
 /**
@@ -902,10 +918,10 @@ export function* rejoin(world: World, enrolled: Device) {
 
 /**
  * What the browser wallet does once its account is ready: meet its agent and make it the group's
- * mailbox, then,
- * from the public directory, resolve the service-led account's root OOBI and pin the schemas, both served
- * by the service-led account's own agent (src/client/credentials.ts `learnDirectory`, which a caller
- * passing `learn: false` runs itself).
+ * mailbox, then, from the public directory, resolve the service-led account's root OOBI, served by
+ * the service-led account's own agent (src/client/credentials.ts `learnDirectory`, which a caller
+ * passing `learn: false` runs itself). No schema is pinned: the wallet resolves the schema of a
+ * Grant from its own agent ({@link resolveEscrowedSchemas}).
  */
 export function* prepareHolder(
   world: World,
@@ -936,13 +952,47 @@ export function* prepareHolder(
   const directory = yield* call(() =>
     fetch(`${world.origin}/v1/tenants/${device.tenant}/directory`).then((r) => r.json())
   );
-  for (const { said, oobi } of directory.schemas) {
-    const raw = yield* call(() => fetch(oobi).then((r) => r.arrayBuffer()));
-    assert.equal(pinSchemaBytes(hby, new Uint8Array(raw)), said);
-  }
   const { oobi } = directory.participants.find((p: { aid: string }) => p.aid === serviceAccount);
   const resolved = yield* resolveOobi({ oobiery: runtime.oobiery, db: hby.db }, oobi);
   assert.equal(resolved.status.state, "resolved", JSON.stringify(resolved.status));
+}
+
+/**
+ * Resolve from the root's own mailbox agent each schema the device's store waits on, as the browser
+ * wallet does (src/client/credentials.ts): the OOBIs in `begun` are queued once, and again only
+ * after they failed.
+ */
+export function resolveEscrowedSchemas(
+  role: { hby: Habery; runtime: AgentRuntime },
+  group: string,
+  begun: Set<string>,
+): void {
+  const { hby, runtime } = role;
+  const deps = { oobiery: runtime.oobiery, db: hby.db };
+  const mailboxes = hby.habs.get(group)!.endsFor(group).mailbox ?? {};
+  for (const urls of Object.values(mailboxes)) {
+    const url = urls.https ?? urls.http;
+    if (!url) continue;
+    for (const oobi of escrowedSchemaOobis(hby, url)) {
+      if (begun.has(oobi) && oobiStatus(deps, oobi).state !== "failed") continue;
+      begun.add(oobi);
+      beginOobi(deps, oobi);
+    }
+  }
+}
+
+/** The OOBIs each store's {@link pendingGrants} queued. */
+const resolving = new WeakMap<Habery, Set<string>>();
+
+/**
+ * The Grants to `group` waiting for the store's consent, once the schemas they wait on are
+ * resolved from the root's own agent ({@link resolveEscrowedSchemas}), as the wallet lists offers.
+ */
+export function pendingGrants(role: { hby: Habery; runtime: AgentRuntime }, group: Hab) {
+  const begun = resolving.get(role.hby) ?? new Set<string>();
+  resolving.set(role.hby, begun);
+  resolveEscrowedSchemas(role, group.pre, begun);
+  return pendingGroupGrants(role.runtime.operations!.issuance, { group });
 }
 
 /** The holder's half of an issuance, as the wallet does it: consent, then Admit. */
@@ -950,7 +1000,7 @@ export function* receive(holder: Device, group: Hab): Operation<string> {
   const ops = holder.role.runtime.operations!;
   let grant: string | undefined;
   yield* until(
-    () => !!(grant = pendingGroupGrants(ops.issuance, { group })[0]?.grant),
+    () => !!(grant = pendingGrants(holder.role, group)[0]?.grant),
     "the Grant at the holder",
     120_000,
   );

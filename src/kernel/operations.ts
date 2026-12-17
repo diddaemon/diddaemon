@@ -187,6 +187,11 @@ export interface IssuePayload extends Holder {
    * (base64), the account's root, and the root's members by role.
    */
   schema_raw: string;
+  /**
+   * The schema's data OOBI, which the account's agent introduces to the holder's agent before the
+   * Grant: the issuer's own agent's, `{agent URL}/oobi/{said}`.
+   */
+  schema_oobi: string;
   root: string;
   members: Member[];
   /** The schema's own attributes; the stage adds `d`, `i` and `dt`. */

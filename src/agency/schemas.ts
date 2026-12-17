@@ -9,8 +9,8 @@ import type { AgentCore } from "./keystore.ts";
 const ATTEMPTS = 5;
 
 /**
- * Pin in the agent's keystore the schemas its tenant pinned that it does not hold yet. Every agent
- * pins its tenant's set when it opens, read from the gateway by a signed request (no database
+ * Pin in the agent's keystore the schemas its tenant's issuers and verifiers use that it does not
+ * hold yet. Every ServiceAgent pins its tenant's list when it opens, read from the gateway by a signed request (no database
  * read). A gateway that does not answer is asked again a few times with a growing pause, on the
  * role's clock; one that refuses the role's signature (401 or 403) is not, since asking again
  * changes nothing. Either way a failed read fails the opening, and the role's feed opens the

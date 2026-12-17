@@ -21,7 +21,7 @@ import {
 } from "../../kernel/operations.ts";
 import { bytesToBase64 } from "../../keri/bytes.ts";
 import type { Member } from "../../kernel/members.ts";
-import { controllerOobi, mailboxOobi } from "../public-urls.ts";
+import { agentUrl, controllerOobi, mailboxOobi } from "../public-urls.ts";
 import { CredentialRefused, NotFound, RateLimited } from "../errors.ts";
 import { isSaid } from "../ids.ts";
 import type { Account } from "../ports/accounts.ts";
@@ -220,6 +220,23 @@ function* holderOf(services: Pick<Services, "db" | "urls">, root: string): Opera
   };
 }
 
+/**
+ * The data OOBI of `said` at the issuing account's own agent, `{agent URL}/oobi/{said}`, which
+ * serves every schema the agent holds: the holder's agent resolves the schema from there.
+ */
+function* schemaOobi(
+  services: Pick<Services, "db" | "urls">,
+  root: string,
+  said: string,
+): Operation<string> {
+  const agent = yield* scoped(function* () {
+    const q = yield* readView(services.db);
+    return yield* call(() => q.agents.ofRoot("agent", root));
+  });
+  if (!agent) throw new Error(`No agent for root ${root}`);
+  return `${agentUrl(services.urls, "agent", agent.tenant, agent.aid)}/oobi/${said}`;
+}
+
 /** The account's root members by role: what its agent needs to name an unreachable one. */
 function* rootMembers(services: Pick<Services, "db">, account: string): Operation<Member[]> {
   const stored = yield* scoped(function* () {
@@ -261,6 +278,7 @@ export function* issue(
   const payload: IssuePayload = {
     schema: schema.said,
     schema_raw: bytesToBase64(schema.schemer.raw),
+    schema_oobi: yield* schemaOobi(services, account.aid, schema.said),
     root: account.aid,
     members: yield* rootMembers(services, account.account_id),
     ...(yield* holderOf(services, holder)),

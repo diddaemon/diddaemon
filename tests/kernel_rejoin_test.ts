@@ -23,6 +23,7 @@ import {
   type Device,
   enroll,
   openWorld,
+  pendingGrants,
   prepareHolder,
   rejoin,
   until,
@@ -63,7 +64,7 @@ function* accept(holder: KernelRole, group: string, skip: Set<string>, label: st
   let grant: string | undefined;
   yield* until(
     () => {
-      grant = pendingGroupGrants(ops.issuance, { group: hab }).map((p) => p.grant)
+      grant = pendingGrants(holder, hab).map((p) => p.grant)
         .find((g) => !skip.has(g));
       return !!grant;
     },

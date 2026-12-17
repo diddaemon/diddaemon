@@ -15,6 +15,7 @@ import {
   apiCall,
   OperationFailedError,
   reconcile,
+  resolveSchemas,
   type Session,
 } from "./session.ts";
 
@@ -45,7 +46,7 @@ export interface PinnedIssuer {
   oobi: string;
 }
 
-/** A credential schema the tenant pinned, which its issuers issue and request. */
+/** A credential schema the tenant pinned: one its issuers issue and its verifiers request. */
 export interface CredentialSchema {
   said: string;
   name: string;
@@ -129,19 +130,25 @@ function accountGroup(session: Session): Hab {
   return hab;
 }
 
+/** The locations of the agents the account root names its `mailbox`, as the wallet accepted them. */
+function mailboxUrls(group: Hab): string[] {
+  return Object.values(group.endsFor(group.pre).mailbox ?? {}).flatMap((urls) => {
+    const url = urls.https ?? urls.http;
+    return url ? [url] : [];
+  });
+}
+
 /**
- * Resolve the OOBI of each participant and pinned issuer whose key state this wallet lacks, and of
- * each schema it has not pinned, through the wallet's OOBI resolver (which goes through the
- * account's agent), so their Grants and Applies are accepted.
+ * Resolve the OOBI of each participant and pinned issuer whose key state this wallet lacks,
+ * through the wallet's OOBI resolver (which goes through the account's agent), so their Grants and
+ * Applies are accepted. No schema is taken from the directory: the wallet resolves the schema of
+ * a Grant from the account's agent ({@link resolveSchemas}).
  */
 async function learnDirectory(session: Session): Promise<void> {
   const { hby, oobis } = session.wallet;
   const directory = await readDirectory(session.apiBase, session.tenant);
-  const pending = [
-    ...[...directory.participants, ...directory.issuers ?? []]
-      .flatMap((p) => hby.db.getKever(p.aid) ? [] : [[p.name, p.oobi]]),
-    ...directory.schemas.flatMap((s) => hby.db.schema.get(s.said) ? [] : [[s.name, s.oobi]]),
-  ];
+  const pending = [...directory.participants, ...directory.issuers ?? []]
+    .flatMap((p) => hby.db.getKever(p.aid) ? [] : [[p.name, p.oobi]]);
   for (const [name, oobi] of pending) {
     const resolved = await oobis.resolve(oobi);
     if (resolved.outcome !== "resolved") throw new Error(`The OOBI of ${name} ${resolved.outcome}`);
@@ -212,6 +219,13 @@ function disclosed(node: SerderACDC): Disclosed {
 export async function listOffers(session: Session): Promise<Offer[]> {
   const group = accountGroup(session);
   await learnDirectory(session);
+  // A Grant whose schema the wallet lacks waits in keri-ts's missing-schema escrow until the
+  // schema is resolved from the account's agent; one that does not resolve stays unlisted.
+  for (const agentUrl of mailboxUrls(group)) {
+    for (const { url, reason } of await resolveSchemas(session, agentUrl)) {
+      console.error(`The schema OOBI ${url} did not resolve: ${reason}`);
+    }
+  }
   return session.wallet.credentials.pending(group.pre).filter((pending) => open(pending.deadline))
     .map((pending) => ({
       grant: pending.grant,

@@ -28,7 +28,6 @@ import {
   type KramConfig,
   messagize,
   openHabery,
-  pinSchemaBytes,
   type Relay,
   relayAuthorized,
   resolveOobi,
@@ -49,6 +48,7 @@ import {
   type WalletStatus,
 } from "../keri/refill.ts";
 import { rootInception, rootRotation } from "../keri/root.ts";
+import { escrowedSchemaOobis } from "../keri/schemas.ts";
 import { keystoreSecret, newAccountSeed, requestSeed, SeedRequestRefused } from "../keri/seed.ts";
 import { signHttpRequest } from "../signing/http.ts";
 import {
@@ -821,22 +821,35 @@ async function agentServesRootMailbox(relay: Relay, root: string): Promise<boole
 }
 
 /**
- * Pin each schema the tenant pinned and the wallet does not hold, from the tenant's data OOBI
- * `/v1/tenants/{tenant}/oobi/{said}`, checking its bytes are the SAID's.
+ * Resolve from the account's own agent, whose URL is `agentUrl`, each schema of `saids` the wallet
+ * does not hold, and each one an exchange in its missing-schema escrow waits on, by its data OOBI
+ * `{agent URL}/oobi/{said}`: keri-ts pins the bytes only when they are the SAID's. The account's
+ * agent resolved the schema of every Grant to the root before the issuer sent it, so it serves the
+ * schemas of everything the account holds, listed by its tenant or not. Resolves to the URLs that
+ * did not resolve, each with keri-ts's reason.
  */
-async function pinServedSchemas(session: Session): Promise<void> {
-  const { hby } = session.wallet, { apiBase, tenant } = session;
-  const listed = await fetch(new URL(`/v1/tenants/${tenant}/directory`, apiBase));
-  if (!listed.ok) throw new Error("The tenant's directory is unavailable");
-  const { schemas }: { schemas: { said: string }[] } = await listed.json();
-  for (const { said } of schemas) {
-    if (hby.db.schema.get(said)) continue;
-    const served = await fetch(new URL(`/v1/tenants/${tenant}/oobi/${said}`, apiBase));
-    if (!served.ok) throw new Error(`The schema ${said} is unavailable`);
-    if (pinSchemaBytes(hby, new Uint8Array(await served.arrayBuffer())) !== said) {
-      throw new Error(`The tenant served other bytes for the schema ${said}`);
+export async function resolveSchemas(
+  session: Session,
+  agentUrl: string,
+  saids: readonly string[] = [],
+): Promise<{ url: string; reason: string }[]> {
+  const { hby, oobis } = session.wallet;
+  const base = agentUrl.replace(/\/+$/, "");
+  const urls = new Set([
+    ...saids.filter((said) => !hby.db.schema.get(said)).map((said) => `${base}/oobi/${said}`),
+    ...escrowedSchemaOobis(hby, base),
+  ]);
+  const unresolved = [];
+  for (const url of urls) {
+    const resolved = await oobis.resolve(url);
+    if (resolved.outcome !== "resolved") {
+      unresolved.push({
+        url,
+        reason: resolved.outcome === "failed" ? resolved.reason : "timed out",
+      });
     }
   }
+  return unresolved;
 }
 
 /**
@@ -846,8 +859,8 @@ async function pinServedSchemas(session: Session): Promise<void> {
  * 1. `/status`: what custody holds for the root: disclosures, presentation threads (the requests
  *    the group answered) and registry roots.
  * 2. `restoreHistory`: pull and import the disclosures the wallet lacks, rebuild the inventory,
- *    then pull and import the presentation threads it lacks any message of. The tenant's schemas
- *    are pinned before the first import. The wallet is then reconciled
+ *    then pull and import the presentation threads it lacks any message of. The schemas of
+ *    custody's credentials are resolved from the account's agent before the first import. The wallet is then reconciled
  *    ({@link Session.reconciled}). A thread that does not import is logged, so the Applies the
  *    status listed are kept ({@link Session.custodyAnswered}) and read as answered either way.
  * 3. `finishRefill`: pull a root copy of each registry custody holds and the wallet does not, and
@@ -904,12 +917,20 @@ async function reconcileWallet(session: Session, state: Held): Promise<void> {
     applies: new Set(status.presentations.map((thread) => thread.apply)),
   };
 
-  // A stream carries no schemas: the tenant's are pinned once, before the first import.
+  // A stream carries no schemas: the ones custody's credentials name are resolved from the
+  // account's agent once, before the first import.
   let schemas: Promise<void> | undefined;
+  const resolveHeld = async () => {
+    const unresolved = await resolveSchemas(session, agentPath(relay), status.schemas);
+    if (unresolved.length) {
+      const [{ url, reason }] = unresolved;
+      throw new Error(`The schema OOBI ${url} did not resolve: ${reason}`);
+    }
+  };
   const history: WalletHistory = {
     ...storeHistory({ runtime: wallet.runtime, edge, root }),
     import: async (bytes) => {
-      await (schemas ??= pinServedSchemas(session));
+      await (schemas ??= resolveHeld());
       return await wallet.credentials.importStream(bytes);
     },
     rebuild: () => wallet.credentials.rebuild(),

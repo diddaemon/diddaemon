@@ -33,8 +33,8 @@ export interface Opening<S> {
 }
 
 /**
- * A ServiceAgent's opening: the service signer at creation, the tenant's credential schemas
- * pinned (a schema pinned later is pinned by the step that first needs it), and the edges that
+ * A ServiceAgent's opening: the service signer at creation, the schemas its tenant's issuers and
+ * verifiers use pinned (one listed later is pinned by the step that first needs it), and the edges that
  * authorized it reported ({@link reportAuthorizedEdges}).
  */
 export function* openService(
@@ -49,9 +49,13 @@ export function* openService(
 }
 
 /**
- * A CustodyAgent's opening: the custodian and the account seed at creation, the tenant's schemas
- * pinned, and the Exchanger's edge routes registered: an Exchanger without a handler for a route
- * accepts nothing on it. Registering those handlers with
+ * A CustodyAgent's opening: the custodian and the account seed at creation, and the Exchanger's
+ * edge routes registered: an Exchanger without a handler for a route accepts nothing on it.
+ *
+ * No schema is pinned here: a holder takes any credential whose schema it resolved. The issuer's
+ * agent introduces the schema's data OOBI to this agent before the Grant and waits until this
+ * agent serves the schema (src/kernel/stages/issue.ts), so the custodian verifies the Grant at
+ * once; the edge then resolves it from this agent. Registering those handlers with
  * keri-ts predates the storage-layer refactor and is left as it is.
  */
 export function* openCustody(core: AgentCore, creating: boolean): Operation<Opening<Custody>> {
@@ -59,7 +63,6 @@ export function* openCustody(core: AgentCore, creating: boolean): Operation<Open
     yield* makeMember(core, CUSTODIAN);
     yield* writeAccountSeed(core);
   }
-  yield* pinTenantSchemas(core);
   const edgeRequests = new Map<string, SerderKERI>();
   for (const resource of EDGE_ROUTES) {
     core.runtime.exc.addHandler({

@@ -1,9 +1,10 @@
 import { type Habery, pinSchemaBytes, Schemer } from "keri-ts/runtime";
 
 /**
- * Credential schemas are their issuers', not diddaemon's: a tenant pins each by SAID
- * (src/tenancy/schemas.ts), every agent of the tenant pins the tenant's set, and the tenant serves
- * each as a data OOBI. What lives here is generic: parsing schema bytes and pinning them in a
+ * Credential schemas are their issuers', not diddaemon's: a tenant lists the ones its issuers and
+ * verifiers use by SAID (src/tenancy/schemas.ts), its ServiceAgents pin that list, and the tenant
+ * serves each as a data OOBI. A holder's agent and wallet pin a schema by resolving its data OOBI,
+ * whoever lists it. What lives here is generic: parsing schema bytes and pinning them in a
  * keystore.
  */
 
@@ -33,6 +34,21 @@ function fields(properties: object, prefix = ""): string[] {
   return Object.entries(properties).flatMap(([key, value]) =>
     value.type === "object" ? fields(value.properties, `${prefix}${key}.`) : [`${prefix}${key}`]
   );
+}
+
+/**
+ * The data OOBIs, at the agent whose URL is `agentUrl`, of each schema this store's exchanges wait
+ * on in keri-ts's missing-schema escrow and that it does not hold. A wallet resolves them from its
+ * own agent, which resolved each before the issuer sent the Grant, and keri-ts checks the bytes
+ * against the SAID before it pins them.
+ */
+export function escrowedSchemaOobis(hby: Habery, agentUrl: string): string[] {
+  const saids = new Set<string>();
+  for (const [keys] of hby.db.emse?.getTopItemIter() ?? []) {
+    if (keys[1] && !hby.db.schema.get(keys[1])) saids.add(keys[1]);
+  }
+  const base = agentUrl.replace(/\/+$/, "");
+  return [...saids].map((said) => `${base}/oobi/${said}`);
 }
 
 /**

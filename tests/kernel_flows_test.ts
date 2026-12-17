@@ -13,7 +13,6 @@ import {
   answerUnblind,
   type Habery,
   issuanceStatus,
-  pendingGroupGrants,
   posterDelivery,
   proposeGroupNegotiation,
   proposeGroupPresentation,
@@ -28,6 +27,7 @@ import {
   type Device,
   enroll,
   openWorld,
+  pendingGrants,
   prepareHolder,
   receive,
   until,
@@ -196,12 +196,11 @@ Deno.test({
       const group = holder.device.role.hby.habs.get(holder.group)!;
       try {
         yield* prepareHolder(world, holder.device, holder.group, issuer.group);
-        const ops = holder.device.role.runtime.operations!;
         const issued = yield* issue(issuer.device);
         assert.equal(issued.status, 202, JSON.stringify(issued.body));
         let grant: string | undefined;
         yield* until(
-          () => !!(grant = pendingGroupGrants(ops.issuance, { group })[0]?.grant),
+          () => !!(grant = pendingGrants(holder.device.role, group)[0]?.grant),
           "the Grant at the holder",
           120_000,
         );

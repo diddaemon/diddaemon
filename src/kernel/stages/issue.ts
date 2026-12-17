@@ -142,20 +142,27 @@ export function* holderGrant(net: Net, work: Work): Operation<Step> {
   return followIssuance(net, work, found);
 }
 
-/** Meet the holder, then propose the Grant; `wait` while the holder is not yet learned. */
+/**
+ * Meet the holder, have the holder's agent resolve the schema, then propose the Grant; `wait`
+ * while the holder is not yet learned or its agent does not yet serve the schema.
+ */
 function* proposeGrant(net: Net, work: Work, hab: Hab, payload: IssuePayload): Operation<Step> {
   const l = net.lane;
   const member = localGroupMember(l.hby, hab.pre).pre!;
-  if (holderLearned(net, work, payload, member) === "wait") return "wait";
-  work.step = "introduction";
-  yield* deliver(
-    l.runtime,
-    member,
-    payload.agent.aid,
-    introduction(l.hby, hab, net.agent.endpoint),
-  );
-  // The tenant may have pinned the schema after this agent opened.
-  pinSchema(net, payload);
+  if (!work.met) {
+    if (holderLearned(net, work, payload, member) === "wait") return "wait";
+    work.step = "introduction";
+    yield* deliver(
+      l.runtime,
+      member,
+      payload.agent.aid,
+      introduction(l.hby, hab, net.agent.endpoint),
+    );
+    // The tenant may have pinned the schema after this agent opened.
+    pinSchema(net, payload);
+    work.met = true;
+  }
+  if ((yield* holderSchema(net, work, payload, hab, member)) === "wait") return "wait";
   const credential = credentialOf(l, hab, work.item.operation, payload);
   // Kept in memory so a poll that runs before keri-ts shows the Grant never proposes a second.
   work.grant = (yield* proposeGroupIssuance(l.ops.issuance, {
@@ -164,6 +171,63 @@ function* proposeGrant(net: Net, work: Work, hab: Hab, payload: IssuePayload): O
   })).grant;
   work.step = "issuance";
   return "wait";
+}
+
+/**
+ * Have the holder's agent resolve the credential's schema before the Grant reaches it, so the
+ * holder verifies the Grant at once and never escrows it on a missing schema. The account's agent
+ * introduces the schema's data OOBI (`schema_oobi`) to the holder's agent in a `/introduce` reply
+ * its endpoint signs, the way KERI introduces any OOBI: the holder's agent resolves it, and keri-ts
+ * pins the bytes only if they are the SAID's. Then this agent resolves the same schema at the
+ * holder's agent, `{holder agent URL}/oobi/{said}`, from the location the holder's OOBI gave:
+ * `next` once the holder's agent serves those bytes. Until then the introduction and the check are
+ * made again after a growing pause, and the operation's deadline fails it with the last reason.
+ */
+function* holderSchema(
+  net: Net,
+  work: Work,
+  payload: IssuePayload,
+  hab: Hab,
+  member: string,
+): Operation<Step> {
+  const l = net.lane;
+  const served = holderSchemaOobi(hab, payload.holder, payload.schema);
+  if (!work.schemaAsked) {
+    if (work.schemaAfter && net.clock.now() < work.schemaAfter) return "wait";
+    work.step = "schema";
+    const introduce = net.agent.endpoint.reply("/introduce", {
+      cid: net.agent.endpoint.pre,
+      oobi: payload.schema_oobi,
+    });
+    yield* deliver(l.runtime, member, payload.agent.aid, [introduce]);
+    beginOobi(l.oobis, served);
+    work.schemaAsked = true;
+  }
+  const status = oobiStatus(l.oobis, served);
+  if (status.state === "pending") return "wait";
+  if (status.state === "resolved") return "next";
+  work.schemaAsked = false;
+  work.schemaTries = (work.schemaTries ?? 0) + 1;
+  work.schemaAfter = retryAt(net.clock.now(), work.schemaTries);
+  throw new Error(
+    `The holder's agent has not resolved the schema ${payload.schema} from ` +
+      `${payload.schema_oobi}: asked for it, the holder's agent answered ${status.reason}`,
+  );
+}
+
+/**
+ * The data OOBI of `said` at the agent the holder root's `mailbox` (else `agent`) end role names,
+ * at the location this store accepted for it.
+ */
+function holderSchemaOobi(hab: Hab, holder: string, said: string): string {
+  const ends = hab.endsFor(holder);
+  for (const role of ["mailbox", "agent"]) {
+    for (const urls of Object.values(ends[role] ?? {})) {
+      const url = urls.https ?? urls.http;
+      if (url) return `${url.replace(/\/+$/, "")}/oobi/${said}`;
+    }
+  }
+  throw new Error("The holder's OOBI gave no location for its agent");
 }
 
 function followIssuance(net: Net, work: Work, grant: string): Step {

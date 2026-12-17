@@ -29,7 +29,6 @@ import {
   issuanceStatus,
   listGroupDisclosures,
   messagize,
-  pendingGroupGrants,
   posterDelivery,
   proposeGroupAdmit,
   proposeGroupMailbox,
@@ -56,6 +55,7 @@ import {
   openIssuance,
   openRequest,
   operation,
+  pendingGrants,
   readPairing,
   signUp,
   until,
@@ -233,8 +233,9 @@ export function* openSecondStore(world: World, device: Device, relay: Relay) {
 }
 
 /**
- * The service-led account's directory as the holder's store learns it: each schema and the
- * service-led account's OOBI, resolved through the agent. Returns the service-led account's OOBI.
+ * The service-led account's directory as the holder's store learns it: the service-led account's
+ * OOBI, resolved through the agent. No schema: the store resolves the schema of a Grant from its
+ * own agent ({@link resolveEscrowedSchemas}). Returns the service-led account's OOBI.
  */
 export function* learnDirectory(
   world: World,
@@ -246,11 +247,6 @@ export function* learnDirectory(
   const directory = yield* call(() =>
     fetch(`${world.origin}/v1/tenants/${tenant}/directory`).then((r) => r.json())
   );
-  for (const { said, oobi } of directory.schemas) {
-    const resolved = yield* resolveOobi({ oobiery: runtime.oobiery, db: hby.db }, oobi);
-    assert.equal(resolved.status.state, "resolved", JSON.stringify(resolved.status));
-    assert.ok(hby.db.schema.get(said), `the schema ${said} is pinned`);
-  }
   const { oobi } = directory.participants.find((p: { aid: string }) => p.aid === serviceAccount);
   const resolved = yield* resolveOobi({ oobiery: runtime.oobiery, db: hby.db }, oobi);
   assert.equal(resolved.status.state, "resolved", JSON.stringify(resolved.status));
@@ -314,7 +310,7 @@ export function* receiveCredential(
     let grant: string | undefined;
     yield* until(
       () => {
-        grant = pendingGroupGrants(ops.issuance, { group: groupHab })[0]?.grant;
+        grant = pendingGrants(device.role, groupHab)[0]?.grant;
         return !!grant;
       },
       "the Grant at the edge",
@@ -412,6 +408,8 @@ export function* present(
   request_id: string,
   /** Whether the verifier's Unblind is still live to read: false across a restart of its agent. */
   unblindLive = true,
+  /** The verifier's tenant. */
+  tenant = "default",
 ) {
   const { hby, runtime } = device.role;
   const ops = runtime.operations!;
@@ -494,6 +492,6 @@ export function* present(
       }),
       { role: "requester", state: "done" },
     );
-  });
+  }, tenant);
   return { presentation, result };
 }

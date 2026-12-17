@@ -13,7 +13,6 @@ import {
   approveGroupIssuanceExchange,
   issuanceStatus,
   messagize,
-  pendingGroupGrants,
   proposeGroupAdmit,
   Roles,
   waitForGroupIpex,
@@ -39,6 +38,7 @@ import {
   obtainSeed,
   openDevice,
   openWorld,
+  pendingGrants,
   prepareHolder,
   readPairing,
   SERVICE_ACCOUNT,
@@ -661,7 +661,7 @@ Deno.test({
         let grant: string | undefined;
         yield* until(
           () => {
-            grant = pendingGroupGrants(ops.issuance, { group: holderAccountHab })[0]?.grant;
+            grant = pendingGrants(holder, holderAccountHab)[0]?.grant;
             return !!grant;
           },
           "the Grant at the holder",

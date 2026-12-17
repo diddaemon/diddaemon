@@ -17,7 +17,7 @@
  *   and nothing else, and 60 a minute.
  */
 import { strict as assert } from "node:assert";
-import { call, type Operation, run, sleep } from "effection";
+import { call, type Operation, run, scoped, sleep } from "effection";
 import { Roles } from "keri-ts/runtime";
 import { Wallet } from "@keri-ts/wallet";
 import { createWalletBaser } from "@keri-ts/wallet/lmdb";
@@ -33,7 +33,7 @@ import {
 import { ATTRIBUTES, HOLDER, poll, present, receiveCredential } from "./helpers/relay.ts";
 import { writing } from "./helpers/unit-of-work.ts";
 import { putSignupGrant } from "../src/tenancy/signup-grants.ts";
-import { ADDRESS, address } from "./helpers/schemas.ts";
+import { ADDRESS, address, membership } from "./helpers/schemas.ts";
 import { kel } from "../src/kernel/keri.ts";
 import { observationRequest } from "../src/keri/observation.ts";
 import { concatBytes } from "cesr";
@@ -244,6 +244,115 @@ Deno.test({
         yield* issuer.device.close();
         yield* verifier.device.close();
         if (second) yield* second.device.close();
+      }
+    });
+  },
+});
+
+Deno.test({
+  ...options,
+  name: "a holder whose tenant pins no schema takes, holds and presents a credential of another " +
+    "tenant's issuer, and the verifier reads it valid",
+  fn: async () => {
+    await run(function* () {
+      const world = yield* openWorld({ observe: true });
+      yield* call(() => world.sql`DELETE FROM tenant_schemas WHERE tenant='default'`);
+      yield* openState(world);
+      const issuer = yield* enroll(world, "service", ISSUER, "state");
+      const lane = yield* receiveCredential(world, issuer, {
+        tenant: "state",
+        *issue() {
+          yield* writing(world.sql, (s) => s.tenants.putRecipientGrant("default", issuer.group));
+          const issued = yield* issuer.device.request("/v1/issuer/credentials", {
+            schema: ADDRESS,
+            recipient: { tenant: "default", email: HOLDER },
+            attributes: ATTRIBUTES,
+          });
+          assert.equal(issued.status, 202, JSON.stringify(issued.body));
+          return issued.body.operation_id as string;
+        },
+      });
+      const { device } = lane;
+      const walletDb = yield* createWalletBaser({ name: crypto.randomUUID(), temp: true });
+      try {
+        const listed = yield* call(() =>
+          fetch(`${world.origin}/v1/tenants/default/directory`).then((r) => r.json())
+        );
+        assert.deepEqual(listed.schemas, [], "the holder's tenant pins no schema");
+        // The holder's CustodyAgent and its edge each resolved the schema by its OOBI.
+        yield* scoped(function* () {
+          const custody = yield* world.custody.agentForTest(lane.account);
+          assert.ok(custody.hby.db.schema.get(ADDRESS), "the CustodyAgent resolved the schema");
+        });
+        const { hby, runtime } = device.role;
+        assert.ok(hby.db.schema.get(ADDRESS), "the edge resolved the schema");
+        const wallet = new Wallet({
+          hby,
+          registry: runtime.acdc!.store,
+          exc: runtime.exc,
+          db: walletDb,
+        });
+        yield* call(() => wallet.recordAdmission(lane.grant, lane.admit, { consent: true }));
+        // The issuer verifies too: its tenant pins the schema its verifiers use.
+        const shared = yield* present(
+          world,
+          issuer,
+          device,
+          wallet,
+          lane,
+          "no-schemas",
+          true,
+          "state",
+        );
+        assert.equal(shared.result.body.state, "verified", JSON.stringify(shared.result.body));
+        assert.equal(shared.result.body.result.credential_state, "issued");
+        const recheck = yield* issuer.device.request("/v1/verifier/verify", {
+          presented: shared.result.body.result.presented,
+        });
+        assert.deepEqual(recheck.body, { status: "valid" });
+      } finally {
+        yield* walletDb.close(true);
+        yield* device.close();
+        yield* issuer.device.close();
+      }
+    });
+  },
+});
+
+Deno.test({
+  ...options,
+  name: "a schema the issuer's tenant adds after the holder's agents opened is still taken",
+  fn: async () => {
+    await run(function* () {
+      const world = yield* openWorld();
+      yield* openState(world);
+      const issuer = yield* enroll(world, "service", ISSUER, "state");
+      const lane = yield* receiveCredential(world, issuer, {
+        tenant: "state",
+        *issue() {
+          // The holder's CustodyAgent and edge are open; only now does `state` add the schema.
+          yield* writing(world.sql, (s) => s.tenants.pin("state", "membership", membership));
+          yield* writing(world.sql, (s) => s.tenants.putRecipientGrant("default", issuer.group));
+          const issued = yield* issuer.device.request("/v1/issuer/credentials", {
+            schema: membership.said,
+            recipient: { tenant: "default", email: HOLDER },
+            attributes: { memberName: "Alex" },
+          });
+          assert.equal(issued.status, 202, JSON.stringify(issued.body));
+          return issued.body.operation_id as string;
+        },
+      });
+      try {
+        assert.ok(lane.device.role.hby.db.schema.get(membership.said!), "the edge resolved it");
+        const issued = yield* poll(
+          () => issuer.device.request(`/v1/credential-operations/${lane.issueId}`),
+          (r) => r.body.state !== "pending",
+          "issued",
+        );
+        assert.equal(issued.body.credential.schema, membership.said);
+      } finally {
+        yield* lane.device.close();
+        yield* issuer.device.close();
       }
     });
   },

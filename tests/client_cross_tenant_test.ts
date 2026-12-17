@@ -380,3 +380,34 @@ Deno.test({
       })
     ),
 });
+
+Deno.test({
+  ...options,
+  name: "a wallet whose tenant pins no schema accepts another tenant's credential, and a fresh " +
+    "browser restores it from custody and presents it",
+  fn: () =>
+    run(function* () {
+      const world = yield* openWorld({ observe: true });
+      yield* call(() => world.sql`DELETE FROM tenant_schemas WHERE tenant='default'`);
+      const { issuer, verifier } = yield* openTenants(world);
+      const holder = yield* clientHolder(world, "holder@example.test");
+      const devices: Holder[] = [];
+      try {
+        const { held: a } = yield* issueAndAccept(issuer, holder);
+        assert.equal(a.schema, ADDRESS);
+        yield* call(() => signOut(holder.session));
+        const fresh = yield* secondDevice(world, holder);
+        devices.push(fresh);
+        // Restored while its tenant still lists no schema: resolved from the account's agent.
+        const restored = listCredentials(fresh.session).find((c) => c.credential === a.credential);
+        assert.ok(restored, "the fresh browser restored A");
+        // The tenant's verifier requests by a schema its tenant lists for its verifiers.
+        yield* writing(world.sql, (s) => s.tenants.pin("default", "address", address));
+        yield* presentsIssued(verifier, fresh, restored, "a-from-fresh-browser");
+      } finally {
+        for (const device of devices) yield* call(() => signOut(device.session));
+        yield* issuer.device.close();
+        yield* verifier.device.close();
+      }
+    }),
+});

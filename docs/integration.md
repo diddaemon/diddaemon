@@ -262,12 +262,12 @@ custodian's URL, which is on `apiBase` when custody is forwarded.
 `{participants: Participant[], schemas: CredentialSchema[]}`, a `Participant` being
 `{aid, name, capabilities, oobi}`), `listOffers(session): Offer[]` (the offers that can still be
 accepted, each with its `deadline`; resolves the OOBI of each participant it has no route to, even
-one whose KEL it already holds, and pins schemas first; call it before `acceptCredential`),
-`acceptCredential(session, offer): HeldCredential` (resolves after the wallet's admission and a
-`reconcile`, which pushes the credential to custody), `listCredentials(session): HeldCredential[]`
-(`status: issued|revoked|unknown`: the state the registry evidence this wallet holds opens to, never
-its update count; `unknown` when it holds an update it cannot open or verify),
-`listRequests(session): PresentationRequest[]` (keri-ts's
+one whose KEL it already holds, and resolves from the account's agent the schema of each Grant that
+waits on one; call it before `acceptCredential`), `acceptCredential(session, offer): HeldCredential`
+(resolves after the wallet's admission and a `reconcile`, which pushes the credential to custody),
+`listCredentials(session): HeldCredential[]` (`status: issued|revoked|unknown`: the state the
+registry evidence this wallet holds opens to, never its update count; `unknown` when it holds an
+update it cannot open or verify), `listRequests(session): PresentationRequest[]` (keri-ts's
 `credentials.applies(group, { includeAnswered: true })`: the accepted Applies addressed to the root,
 `answered` once an Offer or Spurn answered it, each with its `deadline`; an unanswered one is listed
 until its deadline, and only once `session.reconciled`; an answered one restored from custody has a
@@ -510,17 +510,35 @@ failure. `GET /__test/emails` (capture mode) has no CORS; read it from the test 
 page. Chromium blocks a page on a public address from calling a diddaemon on a loopback address
 (local network access) before CORS applies; locally, serve both from loopback (section 9).
 
-**Schemas.** diddaemon defines no credential schema. A schema belongs to its issuer, and a tenant
-pins the ones its issuers and verifiers use by SAID (section 10.5): its manager, or the operator,
-gives the schema inline or by a data OOBI the issuer serves, and diddaemon keeps the bytes. Every
-agent of the tenant pins the tenant's schemas when it opens; one pinned later reaches the open
-agents when the issuer's agent makes the Grant and when the verifier's agent makes the Apply; the
-holder's custody agent needs none (it relays to the edge, which pins from the tenant). The tenant
-serves each at `/v1/tenants/{tenant}/oobi/{said}`, the directory lists them, and the browser wallet
-pins them from there before importing a credential. A schema the issuer route checks is an ACDC v2
-schema whose attribute section `a` is a `oneOf` of its SAID and an object of properties; attribute
-fields are its string leaves. `src/keri/schemas.ts` holds only the generic parsing and pinning. A
-tenant, `default` included, has no schema until its manager or the operator pins one.
+**Schemas.** diddaemon defines no credential schema. A schema belongs to its issuer. A tenant lists
+the schemas its issuers and verifiers use by SAID (section 10.5): its manager, or the operator,
+gives the schema inline or by a data OOBI the issuer serves, and diddaemon keeps the bytes. That
+list is how an issuer gets the bytes it issues against and a verifier the bytes it requests by; it
+never decides what a wallet may receive, hold or present. Every service-led account's agent pins its
+tenant's list when it opens, and one listed later reaches the open agent when it makes the Grant or
+the Apply. The tenant serves each at `/v1/tenants/{tenant}/oobi/{said}` and the directory lists
+them.
+
+A wallet or agent that has resolved a credential's schema handles that credential; resolving is
+fetching the schema by its data OOBI and checking the bytes against the SAID, which keri-ts does.
+Before the Grant, the issuer's agent introduces the schema's data OOBI at its own agent,
+`{agent URL}/oobi/{said}`, to the holder's agent in a `/introduce` reply its endpoint signs, as it
+introduces itself; the holder's agent resolves it. The issuer's agent then resolves the same schema
+at the holder's agent, `{holder agent URL}/oobi/{said}`, at the location the holder's OOBI gave, and
+sends the Grant only once the holder's agent serves those bytes, so the holder verifies the Grant at
+once and never escrows it on a missing schema. Until then it introduces and asks again after a
+growing pause (250 ms, doubling to 30 s), and the issuance fails at its deadline with the reason
+(`The holder's agent has not resolved the schema {said} from {oobi}: ...`); bytes that are not the
+SAID's are refused by the holder's agent and pinned nowhere. A CustodyAgent pins no tenant list. The
+browser wallet resolves from the account's own agent, `{agent path}/oobi/{said}`: the schema of each
+Grant that waits in keri-ts's missing-schema escrow when it lists offers, and, when a fresh browser
+restores the wallet from custody, the schemas custody's `/status` names for the credentials it holds
+(`schemas` in the refill status), whether its tenant lists them or not. The browser receives the
+Grant from its mailbox before it can know the schema, so keri-ts escrows it there until `listOffers`
+resolves it. A schema the issuer route checks is an ACDC v2 schema whose attribute section `a` is a
+`oneOf` of its SAID and an object of properties; attribute fields are its string leaves.
+`src/keri/schemas.ts` holds only the generic parsing and pinning. A tenant, `default` included, has
+no schema until its manager or the operator pins one.
 
 **Content-Security-Policy for the embedding page** (diddaemon's own is in
 `src/adapters/http/security.ts`). The client library needs `script-src 'self' 'wasm-unsafe-eval'`
@@ -547,9 +565,9 @@ three; `apiBase` is the diddaemon origin.
    Later visits: `openSession({..., tenant, existing: true})` then `signIn(s)`; on a device that
    kept the edge secret and the seed, `openSession({apiBase, tenant})` with no password, then
    `signIn(s)`.
-2. **Directory:** `readDirectory(apiBase, tenant)` gives the SAIDs of the schemas the tenant pinned,
-   each participant's root OOBI under its own agent and its capabilities, and each schema's data
-   OOBI; the holder's root AID is `AccountSummary.group`.
+2. **Directory:** `readDirectory(apiBase, tenant)` gives the SAIDs of the schemas the tenant's
+   issuers and verifiers use, each participant's root OOBI under its own agent and its capabilities,
+   and each schema's data OOBI; the holder's root AID is `AccountSummary.group`.
 3. **Issue:** issuer: `issueCredential(i, {schema, recipient: <email or root AID>, attributes})`
    (`POST /v1/issuer/credentials`), poll `listIssued` or `GET /v1/credential-operations/{op}`; state
    stays `pending` (`exchange.state: "active"`, waiting on the holder). Holder: `listOffers(h)` then
@@ -1117,9 +1135,10 @@ Operator-only (header `default`; others get 403 `not_operator`, and without
 
 `requests_per_minute` is a positive whole number.
 
-**Schemas.** A tenant pins the credential schemas its issuers and verifiers use; every agent of the
-tenant gets them (section 5, Schemas). Schema view: `{said, name, title, fields, oobi}`, with `oobi`
-the tenant's data OOBI below.
+**Schemas.** A tenant pins the credential schemas its issuers and verifiers use; every service-led
+account's agent of the tenant gets them (section 5, Schemas). The list says nothing of what a wallet
+may receive, hold or present: a holder takes any credential whose schema it resolved. Schema view:
+`{said, name, title, fields, oobi}`, with `oobi` the tenant's data OOBI below.
 
 | Route (signer)                                               | Body                                       | Answer                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | ------------------------------------------------------------ | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1190,9 +1209,10 @@ The browser client changes in these ways:
 - The device store's `localStorage` keys carry the tenant: `diddaemon/edge-secret/{origin}/{tenant}`
   and `diddaemon/seed/{origin}/{tenant}/{edge AID}` (section 2), so one origin signed in to two
   tenants keeps two separate sessions.
-- Schemas are the tenant's, not compiled in: the directory lists the ones the tenant pinned, with
-  their data OOBIs `/v1/tenants/{tenant}/oobi/{said}`, and the wallet pins them from there before
-  importing a credential (section 10.5).
+- Schemas are their issuers', not compiled in: the directory lists the ones the tenant's issuers and
+  verifiers use, with their data OOBIs `/v1/tenants/{tenant}/oobi/{said}`. The wallet does not read
+  that list: it resolves the schema of each credential from the account's agent (section 5,
+  Schemas).
 - `readDirectory(apiBase, tenant)` reads the unsigned `GET /v1/tenants/{tenant}/directory`,
   `{participants, schemas}`: the ready accounts of the tenant that issue or verify, and the pinned
   schemas. The pairing read and `AccountSummary` carry the account's `lead` and `capabilities`, so a

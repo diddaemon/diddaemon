@@ -284,7 +284,9 @@ async function schemaToPin(
   try {
     schemer = parseSchema(raw);
   } catch (error) {
-    throw invalid(`This is not a SAIDified credential schema: ${(error as Error).message}`);
+    // A JSON parser's message quotes the bytes it was given; what an OOBI answered is not echoed.
+    const why = error instanceof SyntaxError ? "it is not JSON" : (error as Error).message;
+    throw invalid(`This is not a SAIDified credential schema: ${why}`);
   }
   if (expected !== undefined && schemer.said !== expected) {
     throw invalid(`The schema's SAID is ${schemer.said}, not the OOBI's ${expected}.`);

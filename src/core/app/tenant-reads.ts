@@ -1,11 +1,11 @@
 /**
  * What a role reads of the gateway about its tenants: the tenants that exist, a tenant's
- * service agents and the schemas it pinned. Each is a signed read of the gateway's own rows,
+ * service agents, the schemas it pinned and the issuers it pinned. Each is a signed read of the gateway's own rows,
  * answered to the one role that has a use for it and about the one tenant its signature names;
  * no role reads a gateway table.
  */
 import { call, type Operation, scoped } from "effection";
-import { ALL_TENANTS, type ServiceAgentRecord } from "../ports/gateway-reads.ts";
+import { ALL_TENANTS, type IssuerSource, type ServiceAgentRecord } from "../ports/gateway-reads.ts";
 import { readView } from "../ports/unit-of-work.ts";
 import type { GatewayDatabase } from "../ports/gateway-stores.ts";
 import { type ReportCaller, ReportRefused } from "./reports.ts";
@@ -42,6 +42,20 @@ export function* readServiceAgents(
   return yield* scoped(function* () {
     const q = yield* readView(services.db);
     return yield* call(() => q.agents.ofTenant("agent", tenant));
+  });
+}
+
+/** The issuers `tenant` pinned, by AID and OOBI, for the registry role's observer. */
+export function* readPinnedIssuers(
+  services: { db: GatewayDatabase },
+  caller: ReportCaller,
+  tenant: string,
+): Operation<IssuerSource[]> {
+  admit(caller, ["registry"], tenant);
+  return yield* scoped(function* () {
+    const q = yield* readView(services.db);
+    const pinned = yield* call(() => q.tenants.pinnedIssuers(tenant));
+    return pinned.map(({ aid, oobi }) => ({ aid, oobi }));
   });
 }
 

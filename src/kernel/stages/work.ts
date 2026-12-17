@@ -52,10 +52,15 @@ export interface Work {
   rotationAfter?: number;
   /** A rotation: whether this run delivered the signed rotation to custody. */
   delivered?: boolean;
+  /** The credential this issuance makes, once its registry exists. */
+  credential?: SerderACDC;
   /** The issuance Grant this run proposed. */
   grant?: string;
-  /** Whether this run asked keri-ts to resolve the holder's OOBIs. */
-  resolving?: boolean;
+  /** The holder OOBIs this run asked keri-ts to resolve in its current round of learning. */
+  begun?: string[];
+  /** How many times this run learned the holder again, and not before when it tries next. */
+  learnTries?: number;
+  learnAfter?: Date;
   /** Whether this run learned the holder, delivered the introduction and pinned the schema. */
   met?: boolean;
   /** The request's Apply this run proposed, so a poll before keri-ts shows it never makes two. */

@@ -18,6 +18,7 @@ import { credentialDeadline, type IssuePayload } from "../src/kernel/operations.
 import { ADDRESS, ADDRESS_ATTRIBUTES } from "./helpers/schemas.ts";
 import { writing } from "./helpers/unit-of-work.ts";
 import {
+  discovered,
   enroll,
   openWorld,
   prepareHolder,
@@ -107,7 +108,7 @@ function* raceTwoIssuances(world: World): Operation<Race> {
     yield* prepareHolder(world, holderAccount.device, holderAccount.group, serviceAccount.group);
     const first = yield* serviceAccount.device.request("/v1/issuer/credentials", {
       schema: ADDRESS,
-      recipient: "holder@example.test",
+      recipient: yield* discovered(serviceAccount.device, "holder@example.test"),
       attributes: ADDRESS_ATTRIBUTES,
     });
     assert.equal(first.status, 202, JSON.stringify(first.body));

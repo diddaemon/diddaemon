@@ -63,6 +63,18 @@ export type TenancyUseCase =
   | "readAccountGrant"
   | "replaceAccountGrant"
   | "unlistedAccountGrant"
+  | "listRecipientGrants"
+  | "unlistedRecipientGrants"
+  | "readRecipientGrant"
+  | "grantRecipient"
+  | "deleteRecipientGrant"
+  | "unlistedRecipientGrant"
+  | "listPinnedIssuers"
+  | "unlistedPinnedIssuers"
+  | "readPinnedIssuer"
+  | "pinIssuer"
+  | "unpinIssuer"
+  | "unlistedPinnedIssuer"
   | "readTenant"
   | "updateTenant"
   | "tenantUsage"
@@ -226,6 +238,13 @@ const CREDENTIALS: readonly Route[] = [
   {
     family: "credentials",
     method: "POST",
+    pattern: /^\/v1\/issuer\/recipients\/discover$/,
+    useCase: "discoverRecipient",
+    signer: "edge",
+  },
+  {
+    family: "credentials",
+    method: "POST",
     pattern: /^\/v1\/verifier\/requests$/,
     useCase: "requestPresentation",
     signer: "edge",
@@ -312,6 +331,18 @@ const TENANCY: readonly Route[] = [
   tenancy("GET", path(`${TENANT}/account-grants/${SEGMENT}`), "readAccountGrant"),
   tenancy("PUT", path(`${TENANT}/account-grants/${SEGMENT}`), "replaceAccountGrant"),
   tenancy("ANY", path(`${TENANT}/account-grants/${SEGMENT}`), "unlistedAccountGrant"),
+  tenancy("GET", path(`${TENANT}/recipient-grants`), "listRecipientGrants"),
+  tenancy("ANY", path(`${TENANT}/recipient-grants`), "unlistedRecipientGrants"),
+  tenancy("GET", path(`${TENANT}/recipient-grants/${SEGMENT}`), "readRecipientGrant"),
+  tenancy("PUT", path(`${TENANT}/recipient-grants/${SEGMENT}`), "grantRecipient"),
+  tenancy("DELETE", path(`${TENANT}/recipient-grants/${SEGMENT}`), "deleteRecipientGrant"),
+  tenancy("ANY", path(`${TENANT}/recipient-grants/${SEGMENT}`), "unlistedRecipientGrant"),
+  tenancy("GET", path(`${TENANT}/issuers`), "listPinnedIssuers"),
+  tenancy("ANY", path(`${TENANT}/issuers`), "unlistedPinnedIssuers"),
+  tenancy("GET", path(`${TENANT}/issuers/${SEGMENT}`), "readPinnedIssuer"),
+  tenancy("PUT", path(`${TENANT}/issuers/${SEGMENT}`), "pinIssuer"),
+  tenancy("DELETE", path(`${TENANT}/issuers/${SEGMENT}`), "unpinIssuer"),
+  tenancy("ANY", path(`${TENANT}/issuers/${SEGMENT}`), "unlistedPinnedIssuer"),
   tenancy("GET", path(TENANT), "readTenant"),
   tenancy("POST", path(TENANT), "updateTenant"),
   tenancy("GET", path(`${TENANT}/usage`), "tenantUsage"),

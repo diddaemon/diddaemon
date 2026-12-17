@@ -14,7 +14,6 @@ import { strict as assert } from "node:assert";
 import { type Siger, Signer } from "cesr";
 import { call, type Operation, run, scoped, sleep, spawn } from "effection";
 import { Wallet } from "@keri-ts/wallet";
-import type { Holder } from "../../src/kernel/operations.ts";
 import { createHabery } from "keri-ts/db/lmdb";
 import {
   addMailbox,
@@ -29,7 +28,6 @@ import {
   issuanceStatus,
   listGroupDisclosures,
   messagize,
-  pendingGroupGrants,
   posterDelivery,
   proposeGroupAdmit,
   proposeGroupMailbox,
@@ -48,14 +46,15 @@ import { edgeInception } from "../../src/client/edge-evidence.ts";
 import { walletKramConfig } from "../../src/keri/kram.ts";
 import { signHttpRequest } from "../../src/signing/http.ts";
 import { bytesToBase64 } from "../../src/keri/bytes.ts";
+import { ADDRESS } from "./schemas.ts";
 import {
   adoptRoot,
   authorAsEdge,
   type Device,
   type enroll,
   openIssuance,
-  openRequest,
   operation,
+  pendingGrants,
   readPairing,
   signUp,
   until,
@@ -68,8 +67,8 @@ import {
 export type Reply = { status: number; body: any };
 type ServiceAccount = ReturnType<typeof enroll> extends Operation<infer O> ? O : never;
 
-const HOLDER = "holder@example.test";
-const ATTRIBUTES = {
+export const HOLDER = "holder@example.test";
+export const ATTRIBUTES = {
   name: "Alex Holder",
   mailingAddress: {
     streetAddress: "123 Main St",
@@ -233,23 +232,20 @@ export function* openSecondStore(world: World, device: Device, relay: Relay) {
 }
 
 /**
- * The service-led account's directory as the holder's store learns it: each schema and the
- * service-led account's OOBI, resolved through the agent. Returns the service-led account's OOBI.
+ * The service-led account's directory as the holder's store learns it: the service-led account's
+ * OOBI, resolved through the agent. No schema: the store resolves the schema of a Grant from its
+ * own agent ({@link resolveEscrowedSchemas}). Returns the service-led account's OOBI.
  */
 export function* learnDirectory(
   world: World,
   device: Device,
   serviceAccount: string,
+  tenant = "default",
 ): Operation<string> {
   const { hby, runtime } = device.role;
   const directory = yield* call(() =>
-    fetch(`${world.origin}/v1/tenants/default/directory`).then((r) => r.json())
+    fetch(`${world.origin}/v1/tenants/${tenant}/directory`).then((r) => r.json())
   );
-  for (const { said, oobi } of directory.schemas) {
-    const resolved = yield* resolveOobi({ oobiery: runtime.oobiery, db: hby.db }, oobi);
-    assert.equal(resolved.status.state, "resolved", JSON.stringify(resolved.status));
-    assert.ok(hby.db.schema.get(said), `the schema ${said} is pinned`);
-  }
   const { oobi } = directory.participants.find((p: { aid: string }) => p.aid === serviceAccount);
   const resolved = yield* resolveOobi({ oobiery: runtime.oobiery, db: hby.db }, oobi);
   assert.equal(resolved.status.state, "resolved", JSON.stringify(resolved.status));
@@ -264,7 +260,25 @@ export function* learnDirectory(
  * reconstitution reads: the disclosure, the issuer's registry state and the registry root the
  * edge's replicator sealed to it.
  */
-export function* receiveCredential(world: World, serviceAccount: ServiceAccount) {
+export function* receiveCredential(
+  world: World,
+  serviceAccount: ServiceAccount,
+  {
+    tenant = "default",
+    issuerWorld = world,
+    issue,
+  }: {
+    /** The issuer's tenant; the holder's is always `default`. */
+    tenant?: string;
+    /** The host the issuer is on: by default the holder's own. */
+    issuerWorld?: World;
+    /**
+     * Open the issuance to the holder root `group`, whose OOBI is `holderOobi`, and return its
+     * operation id; by default as the issuer route writes it.
+     */
+    issue?: (group: string, holderOobi: string) => Operation<string>;
+  } = {},
+) {
   const { device, relay, deps, operationId } = yield* openRelayEdge(world);
   try {
     const { hby, runtime } = device.role;
@@ -285,23 +299,20 @@ export function* receiveCredential(world: World, serviceAccount: ServiceAccount)
     yield* proposeGroupMailbox(hby, runtime.protocol, runtime.postman, groupHab, relay.aid);
     assert.equal((yield* completeGroupMailbox(deps, groupHab, relay.aid)).state, "authorized");
 
-    const serviceOobi = yield* learnDirectory(world, device, serviceAccount.group);
+    const serviceOobi = yield* learnDirectory(issuerWorld, device, serviceAccount.group, tenant);
     // Issue, as `POST /v1/issuer/credentials` writes it, to the root at its agent.
     const holderOobi =
       `${world.origin}/keri/custody/default/${relay.aid}/oobi/${group}/mailbox/${relay.aid}`;
-    const holderAgent = {
-      aid: relay.aid,
-      oobi: `${world.origin}/keri/custody/default/${relay.aid}/oobi/${relay.aid}/controller`,
-    };
-    const issueId = yield* openIssuance(world, serviceAccount, {
-      holder: group,
-      oobi: holderOobi,
-      agent: holderAgent,
-    }, ATTRIBUTES);
+    const issueId = issue ? yield* issue(group, holderOobi) : yield* openIssuance(
+      issuerWorld,
+      serviceAccount,
+      { holder: group, oobi: holderOobi },
+      ATTRIBUTES,
+    );
     let grant: string | undefined;
     yield* until(
       () => {
-        grant = pendingGroupGrants(ops.issuance, { group: groupHab })[0]?.grant;
+        grant = pendingGrants(device.role, groupHab)[0]?.grant;
         return !!grant;
       },
       "the Grant at the edge",
@@ -342,12 +353,12 @@ export function* receiveCredential(world: World, serviceAccount: ServiceAccount)
     assert.equal(issued.body.state, "issued", JSON.stringify(issued.body));
     const credential: string = issued.body.credential.said;
     const [{ registry }] = yield* call(() =>
-      world.sql<{ registry: string }[]>`SELECT outcome->>'registry' AS registry
+      issuerWorld.sql<{ registry: string }[]>`SELECT outcome->>'registry' AS registry
         FROM operations WHERE id=${issueId}`
     );
-    const issuerHead = yield* withAgent(world, serviceAccount.account, function* (agent) {
+    const issuerHead = yield* withAgent(issuerWorld, serviceAccount.account, function* (agent) {
       return agent.runtime.acdc!.store.headEvent(registry)!.said;
-    });
+    }, tenant);
     yield* scoped(function* () {
       const custody = yield* world.custody.agentForTest(account);
       yield* until(() => custody.runtime.exc.complete(admit.said), "the custodian's Admit");
@@ -375,7 +386,6 @@ export function* receiveCredential(world: World, serviceAccount: ServiceAccount)
       issueId,
       issuerHead,
       holderOobi,
-      holderAgent,
       serviceOobi,
     };
   } catch (error) {
@@ -385,7 +395,8 @@ export function* receiveCredential(world: World, serviceAccount: ServiceAccount)
 }
 
 /**
- * The service-led account as verifier asks the root for the credential of `grant`, the edge of `device`
+ * The service-led account as verifier asks the root, by its OOBI through the request route, for
+ * the credential of `grant`, the edge of `device`
  * offers it, the verifier agrees, the edge grants and consents to answer the verifier's Unblind.
  * `wallet` is the edge's wallet over the store, which holds the admission. Returns the
  * presentation and the verifier's result.
@@ -395,10 +406,12 @@ export function* present(
   serviceAccount: ServiceAccount,
   device: Device,
   wallet: Wallet,
-  lane: { groupHab: Hab; grant: string; holderOobi: string; holderAgent: Holder["agent"] },
+  lane: { groupHab: Hab; grant: string; holderOobi: string },
   request_id: string,
   /** Whether the verifier's Unblind is still live to read: false across a restart of its agent. */
   unblindLive = true,
+  /** The verifier's tenant. */
+  tenant = "default",
 ) {
   const { hby, runtime } = device.role;
   const ops = runtime.operations!;
@@ -416,16 +429,14 @@ export function* present(
     views: wallet,
   };
   const selection = { fromGrant: lane.grant, presenterAuthorized: true };
-  yield* openRequest(
-    world,
-    serviceAccount,
-    {
-      holder: group,
-      oobi: lane.holderOobi,
-      agent: lane.holderAgent,
-    },
+  // The verifier names the holder by its OOBI, as any verifier may.
+  const asked = yield* serviceAccount.device.request("/v1/verifier/requests", {
+    schema: ADDRESS,
+    holder: { oobi: lane.holderOobi },
     request_id,
-  );
+  });
+  assert.equal(asked.status, 202, JSON.stringify(asked.body));
+  assert.equal(asked.body.holder, group);
   const exchanged = (route: string, match: (sad: Record<string, unknown>) => boolean) => {
     for (const [, exn] of hby.db.exns.getTopItemIter()) {
       if (exn.route === route && match(exn.sad!) && runtime.exc.complete(exn.said!)) {
@@ -481,6 +492,6 @@ export function* present(
       }),
       { role: "requester", state: "done" },
     );
-  });
+  }, tenant);
   return { presentation, result };
 }

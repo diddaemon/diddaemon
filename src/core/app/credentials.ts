@@ -21,8 +21,8 @@ import {
 } from "../../kernel/operations.ts";
 import { bytesToBase64 } from "../../keri/bytes.ts";
 import type { Member } from "../../kernel/members.ts";
-import { controllerOobi, mailboxOobi } from "../public-urls.ts";
-import { CredentialRefused, NotFound } from "../errors.ts";
+import { agentUrl, mailboxOobi } from "../public-urls.ts";
+import { CredentialRefused, NotFound, RateLimited } from "../errors.ts";
 import { isSaid } from "../ids.ts";
 import type { Account } from "../ports/accounts.ts";
 import type { PresentationRequest, RecipientAccount } from "../ports/queries.ts";
@@ -38,10 +38,12 @@ import {
 } from "./operations.ts";
 import type { Services } from "./services.ts";
 import { profileOf } from "../../tenancy/profiles.ts";
+import { admitted } from "./admission.ts";
 
 /** The credential use cases, by name. */
 export type CredentialUseCase =
   | "issue"
+  | "discoverRecipient"
   | "listIssued"
   | "revoke"
   | "credentialOperation"
@@ -69,6 +71,7 @@ interface CredentialAccess {
 /** What admits an account to each credential use case. */
 export const CREDENTIAL_ACCESS: Readonly<Record<CredentialUseCase, CredentialAccess>> = {
   issue: { side: "issue", newWork: true, groupMessages: true },
+  discoverRecipient: { side: "issue", newWork: true, groupMessages: false },
   listIssued: { side: "issue", newWork: false, groupMessages: false },
   revoke: { side: "issue", newWork: false, groupMessages: true },
   credentialOperation: { side: "issue", newWork: false, groupMessages: false },
@@ -144,8 +147,20 @@ export function* usableSchema(
   return schema;
 }
 
-/** Who a credential goes to or a presentation is asked of: an account's email or an AID. */
-export type Recipient = { email: string } | { aid: string };
+/**
+ * Who a credential goes to or a presentation is asked of: a holder root by any OOBI of it
+ * (`{oobi}`, the AID named after `/oobi/`), or by an AID (`{aid}`) the account's agent already
+ * resolved or this host serves. No tenant, account or grant decides whether the actor may: an
+ * issuer may issue to any identifier whose OOBI it has resolved.
+ */
+export type Recipient = { oobi: URL; aid: string } | { aid: string };
+
+/**
+ * Discoveries one issuer root may make into one other tenant a minute, counted whether or not that
+ * tenant granted it and whether or not the email has an account, so the limit says nothing of
+ * either.
+ */
+export const CROSS_TENANT_LOOKUPS_PER_MINUTE = 60;
 
 /** Whether `account` is a ready account that holds credentials, with a root. */
 export function isReadyHolder(
@@ -155,42 +170,94 @@ export function isReadyHolder(
   return account.status === "ready" && account.capabilities.includes("hold");
 }
 
-/**
- * The root of the ready holder account of the actor's tenant that `recipient` names: its email,
- * its root AID or an edge AID of it. An account of another tenant is not found.
- */
-function* holderRoot(
-  services: Pick<Services, "db">,
-  actor: CredentialActor,
-  recipient: Recipient,
-): Operation<string> {
-  const tenant = actor.account.tenant;
-  const account = yield* scoped(function* () {
-    const q = yield* readView(services.db);
-    return yield* call(() => q.credentials.recipient(tenant, recipient));
-  });
-  if (!isReadyHolder(account)) throw new CredentialRefused("no_holder");
-  return account.aid;
+/** A recipient found by email: its root AID and the OOBI of that root its CustodyAgent serves. */
+export interface Discovered {
+  aid: string;
+  oobi: string;
 }
 
 /**
- * A holder root as the issuing or verifying agent reaches it: the root's public OOBI, served by
- * its CustodyAgent, and that agent's own OOBI, where the agent delivers its introduction.
+ * Discover the root and OOBI of the ready holder account with `email`: in the actor's own tenant,
+ * or in another tenant only when that tenant granted the actor's root (`recipient_grants`). This is
+ * a way to find an OOBI, nothing more: issuing to the OOBI needs no grant. Without the grant, for
+ * an unknown tenant, an unknown email or an account that is not a ready holder, the refusal is the
+ * same `no_holder`. Discoveries into another tenant are rate limited
+ * ({@link CROSS_TENANT_LOOKUPS_PER_MINUTE}) before anything is read, so the limit says nothing of
+ * the grant or the email either.
  */
-function* holderOf(services: Pick<Services, "db" | "urls">, root: string): Operation<Holder> {
+export function* discoverRecipient(
+  services: Pick<Services, "db" | "urls" | "clock">,
+  actor: CredentialActor<"discoverRecipient">,
+  by: { email: string; tenant?: string },
+): Operation<Discovered> {
+  const own = actor.account.tenant, issuer = actor.account.aid;
+  const tenant = by.tenant ?? own;
+  if (tenant !== own) {
+    const key = `recipient-lookup:${issuer}:${tenant}`;
+    if (!(yield* admitted(services, key, CROSS_TENANT_LOOKUPS_PER_MINUTE))) {
+      throw new RateLimited(60 - services.clock.now().getUTCSeconds());
+    }
+  }
+  const account = yield* scoped(function* () {
+    const q = yield* readView(services.db);
+    if (tenant !== own && !(yield* call(() => q.tenants.recipientGrant(tenant, issuer)))) {
+      return undefined;
+    }
+    return yield* call(() => q.credentials.recipient({ tenant, email: by.email }));
+  });
+  if (!isReadyHolder(account)) throw new CredentialRefused("no_holder");
+  const served = yield* servedOobi(services, account.aid);
+  if (!served) throw new CredentialRefused("no_holder");
+  return { aid: account.aid, oobi: served };
+}
+
+/**
+ * The holder `recipient` names as the account's agent learns it. An OOBI is taken as given, from
+ * any host. An AID of a ready holder this host serves (its root, or an edge of it) is its root with
+ * the OOBI its CustodyAgent serves; any other AID is passed on bare, and the agent fails the
+ * operation unless it already resolved it.
+ */
+function* holderOf(
+  services: Pick<Services, "db" | "urls">,
+  recipient: Recipient,
+): Operation<Holder> {
+  if ("oobi" in recipient) return { holder: recipient.aid, oobi: recipient.oobi.href };
+  const account = yield* scoped(function* () {
+    const q = yield* readView(services.db);
+    return yield* call(() => q.credentials.recipient({ aid: recipient.aid }));
+  });
+  if (!isReadyHolder(account)) return { holder: recipient.aid };
+  const oobi = yield* servedOobi(services, account.aid);
+  return oobi ? { holder: account.aid, oobi } : { holder: account.aid };
+}
+
+/** The mailbox OOBI of the holder root `root` its CustodyAgent on this host serves, if any. */
+function* servedOobi(
+  services: Pick<Services, "db" | "urls">,
+  root: string,
+): Operation<string | undefined> {
   const agent = yield* scoped(function* () {
     const q = yield* readView(services.db);
     return yield* call(() => q.agents.ofRoot("custody", root));
   });
-  if (!agent) throw new Error(`No CustodyAgent for root ${root}`);
-  return {
-    holder: root,
-    oobi: mailboxOobi(services.urls, agent.tenant, root, agent.aid),
-    agent: {
-      aid: agent.aid,
-      oobi: controllerOobi(services.urls, "custody", agent.tenant, agent.aid),
-    },
-  };
+  return agent && mailboxOobi(services.urls, agent.tenant, root, agent.aid);
+}
+
+/**
+ * The data OOBI of `said` at the issuing account's own agent, `{agent URL}/oobi/{said}`, which
+ * serves every schema the agent holds: the holder's agent resolves the schema from there.
+ */
+function* schemaOobi(
+  services: Pick<Services, "db" | "urls">,
+  root: string,
+  said: string,
+): Operation<string> {
+  const agent = yield* scoped(function* () {
+    const q = yield* readView(services.db);
+    return yield* call(() => q.agents.ofRoot("agent", root));
+  });
+  if (!agent) throw new Error(`No agent for root ${root}`);
+  return `${agentUrl(services.urls, "agent", agent.tenant, agent.aid)}/oobi/${said}`;
 }
 
 /** The account's root members by role: what its agent needs to name an unreachable one. */
@@ -208,27 +275,37 @@ export interface Issuance {
   recipient: Recipient;
   /** The schema's attributes; the service sets `d`, `i` and `dt`. */
   attributes: Record<string, unknown>;
+  /** The caller's UUID for the issuance; the service picks one when absent. */
+  operationId?: string;
 }
 
 /**
  * Issue a credential of `schema` to the ready holder `recipient` names. The credential the agent
  * will build is checked against its schema before anything is owed; then the issue operation
- * opens, and its view is returned.
+ * opens, and its view is returned. An `operationId` the account already used for an issuance
+ * answers that issuance as it is, whatever this request names, so a retry after a lost answer
+ * issues once; one used by any other operation is refused `operation_id_taken`.
  */
 export function* issue(
   services: Pick<Services, "db" | "urls" | "clock">,
   actor: CredentialActor<"issue">,
   issuance: Issuance,
 ): Operation<CredentialOperationView> {
-  const { account } = actor, { schema } = issuance;
-  const holder = yield* holderRoot(services, actor, issuance.recipient);
+  const { account } = actor, { schema, operationId } = issuance;
+  if (operationId) {
+    const prior = yield* issuanceOf(services, account, operationId);
+    if (prior) return credentialOperationView(prior);
+  }
+  const recipient = yield* holderOf(services, issuance.recipient);
+  const holder = recipient.holder;
   const now = services.clock.now();
   const payload: IssuePayload = {
     schema: schema.said,
     schema_raw: bytesToBase64(schema.schemer.raw),
+    schema_oobi: yield* schemaOobi(services, account.aid, schema.said),
     root: account.aid,
     members: yield* rootMembers(services, account.account_id),
-    ...(yield* holderOf(services, holder)),
+    ...recipient,
     attributes: issuance.attributes,
     dt: now.toISOString(),
   };
@@ -243,13 +320,17 @@ export function* issue(
   } catch (error) {
     throw new CredentialRefused("invalid_credential", (error as Error).message);
   }
-  const opened = (yield* startOperation(services.db, {
+  const opened = yield* startOperation(services.db, {
+    ...(operationId ? { id: operationId } : {}),
     kind: "issue",
     account: account.account_id,
     payload,
     deadline: credentialDeadline(now),
-  }))!;
-  return credentialOperationView((yield* operationOf(services, account, opened.id))!);
+  });
+  // Taken: by this account's issuance opened since the read above, or by another operation.
+  const view = yield* issuanceOf(services, account, opened?.id ?? operationId!);
+  if (!view) throw new CredentialRefused("operation_id_taken");
+  return credentialOperationView(view);
 }
 
 /** An issued credential as its issuer lists it: its issuance, and its revocation if any. */
@@ -294,8 +375,8 @@ export function* revoke(
   issueId: string,
 ): Operation<CredentialOperationView> {
   const { account } = actor;
-  const issued = yield* operationOf(services, account, issueId);
-  if (issued?.kind !== "issue") throw new NotFound("Credential not found.");
+  const issued = yield* issuanceOf(services, account, issueId);
+  if (!issued) throw new NotFound("Credential not found.");
   if (publicState("issue", issued.status) !== "issued") throw new CredentialRefused("not_issued");
   yield* startOperation(services.db, {
     kind: "revoke",
@@ -326,6 +407,12 @@ export function* credentialOperation(
   return credentialOperationView(operation);
 }
 
+/** The account's issuance `id`, or undefined when it has none by that id. */
+function* issuanceOf(services: Pick<Services, "db">, account: Account, id: string) {
+  const operation = yield* operationOf(services, account, id);
+  return operation?.kind === "issue" ? operation : undefined;
+}
+
 function* operationOf(services: Pick<Services, "db">, account: Account, id: string) {
   return yield* scoped(function* () {
     const q = yield* readView(services.db);
@@ -336,7 +423,8 @@ function* operationOf(services: Pick<Services, "db">, account: Account, id: stri
 /** A presentation to ask a holder for: of `schema`, from the holder root `holder`. */
 export interface PresentationAsk {
   schema: TenantSchema;
-  holder: string;
+  /** The holder root, by its OOBI or its AID, as a {@link Recipient}. */
+  holder: Recipient;
   /** The caller's own id for the request, unique per account. */
   requestId: string;
 }
@@ -350,23 +438,24 @@ export interface RequestedView {
 }
 
 /**
- * Ask the ready holder whose root is `holder` for a presentation of `schema`, under the caller's
- * request id. Refused when `holder` names an account but not its root, and when the request id is
- * already used.
+ * Ask the holder root `holder` names, by its OOBI or its AID ({@link holderOf}), for a
+ * presentation of `schema`, under the caller's request id. Refused when `holder` names an edge of a
+ * holder this host serves rather than its root, and when the request id is already used.
  */
 export function* requestPresentation(
   services: Pick<Services, "db" | "urls" | "clock">,
   actor: CredentialActor<"requestPresentation">,
   ask: PresentationAsk,
 ): Operation<RequestedView> {
-  const holder = yield* holderRoot(services, actor, { aid: ask.holder });
-  if (holder !== ask.holder) throw new CredentialRefused("holder_not_root");
+  const recipient = yield* holderOf(services, ask.holder);
+  const holder = recipient.holder;
+  if (holder !== ask.holder.aid) throw new CredentialRefused("holder_not_root");
   const payload: RequestPayload = {
     schema: ask.schema.said,
     schema_raw: bytesToBase64(ask.schema.schemer.raw),
     root: actor.account.aid,
     members: yield* rootMembers(services, actor.account.account_id),
-    ...(yield* holderOf(services, holder)),
+    ...recipient,
     request_id: ask.requestId,
   };
   const opened = yield* startOperation(services.db, {

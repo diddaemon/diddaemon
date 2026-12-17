@@ -2,6 +2,7 @@ import type { Operation } from "effection";
 import type {
   EnrollmentRoot,
   GatewayReads,
+  IssuerSource,
   RotationView,
   ServiceAgentRecord,
 } from "../../src/core/ports/gateway-reads.ts";
@@ -36,6 +37,10 @@ export class GatedReads implements GatewayReads {
 
   schemas(tenant: string): Operation<Uint8Array[]> {
     return this.inner.schemas(tenant);
+  }
+
+  pinnedIssuers(tenant: string): Operation<IssuerSource[]> {
+    return this.inner.pinnedIssuers(tenant);
   }
 
   *serviceAgents(tenant: string): Operation<ServiceAgentRecord[]> {

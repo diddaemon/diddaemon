@@ -35,7 +35,9 @@ Read these in order:
    credential operations as Agent flows across agent restarts (after the registry anchor with the
    holder unreachable, after the Grant, and a request waiting on its holder) and checks that no
    second anchor, Grant or Apply is authored; a holder OOBI that never resolves failing at its
-   deadline on the role's test Clock; and `verify` as the agent's read outside the forwarded prefix.
+   deadline on the role's test Clock; an issuance opened before the holder's root names its mailbox
+   waiting for that route and completing, and one whose holder never names it failing at its
+   deadline with that reason; and `verify` as the agent's read outside the forwarded prefix.
    `kernel_seed_test.ts` releases the account seed for both leads to the root's edge alone, before
    and after a rotation, and checks the reply opens only with the edge's key. `device_store_test.ts`
    covers what the client library keeps on the device. `account_lead_test.ts` pins what an account's

@@ -6,16 +6,23 @@ import { publicState } from "../../core/app/operations.ts";
 import type { Services } from "../../core/app/services.ts";
 import {
   type AccountOperation,
+  deleteRecipientGrant,
   deleteSignupGrant,
   enrollAccount,
+  grantRecipient,
   grantSignup,
+  listPinnedIssuers,
+  listRecipientGrants,
   listSchemas,
   listSignupGrants,
   listTenants,
   managedOperation,
   manageTenant,
+  pinIssuer,
   pinSchema,
   readAccountGrant,
+  readPinnedIssuer,
+  readRecipientGrant,
   readTenant,
   refuseOperatorRebinding,
   registerTenant,
@@ -25,10 +32,11 @@ import {
   rotateAccount,
   type SchemaPin,
   tenantUsage,
+  unpinIssuer,
   updateTenant,
 } from "../../core/app/tenancy.ts";
 import { accountEmail } from "../../core/email.ts";
-import { InvalidEmail } from "../../core/errors.ts";
+import { InvalidEmail, TenancyRefused } from "../../core/errors.ts";
 import { isSaid, isUuid } from "../../core/ids.ts";
 import type { TenantPatch } from "../../core/ports/tenants.ts";
 import { type ControllerEvidence, validateControllerEvidence } from "../../tenancy/evidence.ts";
@@ -163,6 +171,51 @@ export function* tenancyRoute(useCase: TenancyUseCase, request: TenancyRequest):
       yield* managedGrant(request);
       throw notFound();
 
+    // A manager lets issuers find its tenant's holders by email; the operator in any tenant.
+    case "listRecipientGrants": {
+      const managed = yield* manageTenant(services, caller, name);
+      return ok({ grants: yield* listRecipientGrants(services, managed) });
+    }
+    case "readRecipientGrant": {
+      const { managed, aid } = yield* managedIssuer(request);
+      return ok(yield* readRecipientGrant(services, managed, aid));
+    }
+    case "grantRecipient": {
+      const { managed, aid } = yield* managedIssuer(request);
+      exact(body, []);
+      return ok(yield* grantRecipient(services, managed, aid));
+    }
+    case "deleteRecipientGrant": {
+      const { managed, aid } = yield* managedIssuer(request);
+      return ok({ issuer_aid: aid, deleted: yield* deleteRecipientGrant(services, managed, aid) });
+    }
+
+    // A manager pins the issuers its tenant's relying parties trust; the operator in any tenant.
+    case "listPinnedIssuers": {
+      const managed = yield* manageTenant(services, caller, name);
+      return ok({ issuers: yield* listPinnedIssuers(services, managed) });
+    }
+    case "readPinnedIssuer": {
+      const { managed, aid } = yield* managedIssuer(request);
+      return ok(yield* readPinnedIssuer(services, managed, aid));
+    }
+    case "pinIssuer": {
+      const { managed, aid } = yield* managedIssuer(request);
+      return ok(yield* pinIssuer(services, managed, issuerPin(aid, body)));
+    }
+    case "unpinIssuer": {
+      const { managed, aid } = yield* managedIssuer(request);
+      return ok({ aid, deleted: yield* unpinIssuer(services, managed, aid) });
+    }
+    case "unlistedRecipientGrant":
+    case "unlistedPinnedIssuer":
+      yield* managedIssuer(request);
+      throw notFound();
+    case "unlistedRecipientGrants":
+    case "unlistedPinnedIssuers":
+      yield* manageTenant(services, caller, name);
+      throw notFound();
+
     // A manager reads its own tenant and its usage; the operator any tenant's, and updates them.
     case "readTenant": {
       const managed = yield* manageTenant(services, caller, name);
@@ -211,6 +264,40 @@ function* managedGrant(request: TenancyRequest) {
   const [name, segment] = request.params;
   const managed = yield* manageTenant(request.services, request.caller, name);
   return { managed, email: grantEmail(segment) };
+}
+
+/**
+ * An issuer route's tenant, managed by the caller, and its AID segment, checked: an issuer is
+ * named by its root AID.
+ */
+function* managedIssuer(request: TenancyRequest) {
+  const [name, segment] = request.params;
+  const managed = yield* manageTenant(request.services, request.caller, name);
+  if (!isSaid(segment)) throw new HttpError(400, "Name the issuer by its root AID.");
+  return { managed, aid: segment };
+}
+
+/** The longest pinned issuer's name and OOBI a manager may give. */
+const MAX_ISSUER_NAME = 200;
+const MAX_OOBI = 2048;
+
+/**
+ * A pin's body, exactly `{ name, oobi }`: a name of 1 to 200 characters, and an http or https
+ * OOBI of `aid` itself, `{base}/oobi/{aid}` with an optional role and endpoint after it.
+ */
+function issuerPin(aid: string, body: Record<string, unknown>) {
+  exact(body, ["name", "oobi"]);
+  const { name, oobi } = body;
+  if (typeof name !== "string" || !name.trim() || name.length > MAX_ISSUER_NAME) {
+    throw new HttpError(400, "Name the issuer in 1 to 200 characters.");
+  }
+  const url = typeof oobi === "string" && oobi.length <= MAX_OOBI ? httpUrl(oobi) : undefined;
+  const segments = url?.pathname.split("/") ?? [];
+  const at = segments.lastIndexOf("oobi");
+  if (!url || at < 0 || segments[at + 1] !== aid || segments.length > at + 4) {
+    throw new TenancyRefused("invalid_oobi");
+  }
+  return { aid, name, oobi: url.href };
 }
 
 /** The answer to a started enrollment or rotation, with where its manager polls it. */

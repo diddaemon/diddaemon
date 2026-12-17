@@ -232,7 +232,10 @@ export function* attempt(net: Net, work: Work, step: Operation<Step>): Operation
     if (work.heldPending) work.heldPending = anchorPending(net, work);
     return !evidence.settled && !work.heldPending && net.clock.now() >= work.deadline;
   };
-  const gaveUp = () => `Gave up: the deadline ${work.deadline.toISOString()} passed`;
+  // An item that was throwing when its deadline passed says why it could not go on.
+  const gaveUp = () =>
+    `Gave up: the deadline ${work.deadline.toISOString()} passed` +
+    (work.lastError === null ? "" : `: ${work.lastError}`);
   // Once the Grant exists keri-ts ends the exchange at its own KRAM deadline and says why, which
   // the step reports; before it, the item's deadline decides.
   // A request that decided has only its Admit left, whatever the clock says. One that asked is
@@ -251,12 +254,9 @@ export function* attempt(net: Net, work: Work, step: Operation<Step>): Operation
   } catch (error) {
     const message = errorText(error);
     if (error instanceof PermanentError) return yield* fail(net, work, message);
-    if (lapsed()) {
-      const reason = expired(work, asked, offered) ?? `${gaveUp()}: ${message}`;
-      return yield* fail(net, work, reason);
-    }
-    console.error(`kernel ${work.item.kind} stage threw`, operation, message);
     work.lastError = message;
+    if (lapsed()) return yield* fail(net, work, expired(work, asked, offered) ?? gaveUp());
+    console.error(`kernel ${work.item.kind} stage threw`, operation, message);
     return "wait";
   }
 }

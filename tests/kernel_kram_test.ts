@@ -47,8 +47,10 @@ import { SERVER_KRAM } from "../src/keri/kram.ts";
 import { ADDRESS } from "./helpers/schemas.ts";
 import { useShiftedTime } from "./fixtures/time.ts";
 import {
+  discovered,
   enroll,
   openWorld,
+  pendingGrants,
   prepareHolder,
   until,
   withAgent,
@@ -154,17 +156,17 @@ function* refusedLate(answer: () => Promise<unknown>, deadline: string) {
 
 /** Issue a credential to the holder; resolves once its Grant is in the wallet. */
 function* offer(lane: Lane) {
-  const { serviceAccount, holder, hab, ops } = lane;
+  const { serviceAccount, holder, hab } = lane;
   const issued = yield* serviceAccount.device.request("/v1/issuer/credentials", {
     schema: ADDRESS,
-    recipient: "holder@example.test",
+    recipient: yield* discovered(serviceAccount.device, "holder@example.test"),
     attributes: ATTRIBUTES,
   });
   assert.equal(issued.status, 202, JSON.stringify(issued.body));
-  const known = new Set(pendingGroupGrants(ops.issuance, { group: hab }).map((g) => g.grant));
+  const known = new Set(pendingGrants(holder, hab).map((g) => g.grant));
   let grant: string | undefined;
   yield* until(() => {
-    grant = pendingGroupGrants(ops.issuance, { group: hab }).find((g) => !known.has(g.grant))
+    grant = pendingGrants(holder, hab).find((g) => !known.has(g.grant))
       ?.grant;
     return !!grant;
   }, "the Grant at the holder");

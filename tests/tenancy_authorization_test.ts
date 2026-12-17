@@ -165,6 +165,8 @@ function controller() {
 const aid = () => validateEdgeEvidence(testEdge().wire).aid;
 const freshEdge = () => validateEdgeEvidence(testEdge().wire).inceptionBase64;
 const UNPINNED = "E" + "u".repeat(43);
+/** An issuer root hosted anywhere, by its AID alone. */
+const ISSUER_ELSEWHERE = "E" + "w".repeat(43);
 
 async function world() {
   return await openFixture(function* () {
@@ -311,7 +313,12 @@ const PERIOD = new Date().toISOString().slice(0, 7);
 function rows(fixture: Awaited<ReturnType<typeof world>>["value"]): Row[] {
   const { signers, spare } = fixture;
   const grant = (email: string) => `/v1/tenants/acme/account-grants/${email}`;
-  const issue = (schema: string, attributes: unknown, recipient = emailOf("hold")) => () => ({
+  const issue = (
+    schema: string,
+    attributes: unknown,
+    recipient: Record<string, string> = { aid: signers.hold.root },
+  ) =>
+  () => ({
     schema,
     recipient,
     attributes,
@@ -513,6 +520,95 @@ function rows(fixture: Awaited<ReturnType<typeof world>>["value"]): Row[] {
       body: enrollment({ lead: "edge", capabilities: ["hold"] }),
       expect: tenancy({ operator: WRONG_SIGNER, manager: WRONG_SIGNER, rival: [202] }),
     },
+    // --- Tenancy: recipient grants and pinned issuers --------------------------------------------
+    {
+      name: "list acme's recipient grants",
+      method: "GET",
+      path: "/v1/tenants/acme/recipient-grants",
+      expect: tenancy({ operator: [200], manager: [200], rival: NOT_OPERATOR }),
+    },
+    {
+      name: "grant an issuer lookups of acme's holders",
+      method: "PUT",
+      path: `/v1/tenants/acme/recipient-grants/${ISSUER_ELSEWHERE}`,
+      body: () => ({}),
+      expect: tenancy({ operator: [200], manager: [200], rival: NOT_OPERATOR }),
+    },
+    {
+      name: "read a recipient grant of acme (none to this issuer)",
+      method: "GET",
+      path: `/v1/tenants/acme/recipient-grants/${UNPINNED}`,
+      expect: tenancy({ operator: [404], manager: [404], rival: NOT_OPERATOR }),
+    },
+    {
+      name: "delete a recipient grant of acme",
+      method: "DELETE",
+      path: `/v1/tenants/acme/recipient-grants/${UNPINNED}`,
+      expect: tenancy({ operator: [200], manager: [200], rival: NOT_OPERATOR }),
+    },
+    {
+      name: "a recipient grant names an issuer by its AID",
+      method: "PUT",
+      path: "/v1/tenants/acme/recipient-grants/not-an-aid",
+      body: () => ({}),
+      expect: tenancy({ operator: [400], manager: [400], rival: NOT_OPERATOR }),
+    },
+    {
+      name: "list acme's pinned issuers",
+      method: "GET",
+      path: "/v1/tenants/acme/issuers",
+      expect: tenancy({ operator: [200], manager: [200], rival: NOT_OPERATOR }),
+    },
+    {
+      name: "pin an issuer in acme",
+      method: "PUT",
+      path: `/v1/tenants/acme/issuers/${ISSUER_ELSEWHERE}`,
+      body: () => ({
+        name: "Elsewhere",
+        oobi: `https://elsewhere.example/oobi/${ISSUER_ELSEWHERE}`,
+      }),
+      expect: tenancy({ operator: [200], manager: [200], rival: NOT_OPERATOR }),
+    },
+    {
+      name: "pin an issuer by an OOBI of another AID",
+      method: "PUT",
+      path: `/v1/tenants/acme/issuers/${ISSUER_ELSEWHERE}`,
+      body: () => ({ name: "Elsewhere", oobi: `https://elsewhere.example/oobi/${UNPINNED}` }),
+      expect: tenancy({
+        operator: [400, "invalid_oobi"],
+        manager: [400, "invalid_oobi"],
+        rival: NOT_OPERATOR,
+      }),
+    },
+    {
+      name: "read a pinned issuer of acme (none by this AID)",
+      method: "GET",
+      path: `/v1/tenants/acme/issuers/${UNPINNED}`,
+      expect: tenancy({ operator: [404], manager: [404], rival: NOT_OPERATOR }),
+    },
+    {
+      name: "unpin an issuer in acme",
+      method: "DELETE",
+      path: `/v1/tenants/acme/issuers/${UNPINNED}`,
+      expect: tenancy({ operator: [200], manager: [200], rival: NOT_OPERATOR }),
+    },
+    {
+      name: "(a) grant an issuer lookups of rival's holders",
+      method: "PUT",
+      path: `/v1/tenants/rival/recipient-grants/${ISSUER_ELSEWHERE}`,
+      body: () => ({}),
+      expect: tenancy({ operator: [200], manager: NOT_OPERATOR, rival: [200] }),
+    },
+    {
+      name: "(a) pin an issuer in rival",
+      method: "PUT",
+      path: `/v1/tenants/rival/issuers/${ISSUER_ELSEWHERE}`,
+      body: () => ({
+        name: "Elsewhere",
+        oobi: `https://elsewhere.example/oobi/${ISSUER_ELSEWHERE}`,
+      }),
+      expect: tenancy({ operator: [200], manager: NOT_OPERATOR, rival: [200] }),
+    },
     // --- (d) an account's own grant -------------------------------------------------------------
     {
       name: "(d) an account replaces its own grant (managers: the subject's)",
@@ -666,21 +762,42 @@ function rows(fixture: Awaited<ReturnType<typeof world>>["value"]): Row[] {
       name: "recipient lookup: a ready holder by root AID",
       method: "POST",
       path: "/v1/issuer/credentials",
-      body: issue(ADDRESS, ADDRESS_ATTRIBUTES, signers.hold.root),
+      body: issue(ADDRESS, ADDRESS_ATTRIBUTES, { aid: signers.hold.root }),
       expect: credential("issue", [202]),
     },
     {
-      name: "recipient lookup: an account that does not hold",
+      name: "recipient by email: email only discovers, it names no recipient",
       method: "POST",
       path: "/v1/issuer/credentials",
-      body: issue(ADDRESS, ADDRESS_ATTRIBUTES, emailOf("verify")),
+      body: issue(ADDRESS, ADDRESS_ATTRIBUTES, { email: emailOf("hold") }),
+      expect: credential("issue", [400]),
+    },
+    {
+      name: "discovery: a ready holder of the caller's tenant",
+      method: "POST",
+      path: "/v1/issuer/recipients/discover",
+      body: () => ({ email: emailOf("hold") }),
+      expect: credential("issue", [200]),
+    },
+    {
+      name: "discovery: an account that does not hold",
+      method: "POST",
+      path: "/v1/issuer/recipients/discover",
+      body: () => ({ email: emailOf("verify") }),
       expect: credential("issue", [404, "no_holder"]),
     },
     {
-      name: "(a) recipient lookup: another tenant's holder",
+      name: "(a) discovery: another tenant's holder",
       method: "POST",
-      path: "/v1/issuer/credentials",
-      body: issue(ADDRESS, ADDRESS_ATTRIBUTES, "rival-holder@example.test"),
+      path: "/v1/issuer/recipients/discover",
+      body: () => ({ email: "rival-holder@example.test" }),
+      expect: credential("issue", [404, "no_holder"]),
+    },
+    {
+      name: "(a) discovery: another tenant's holder in a tenant that granted nothing",
+      method: "POST",
+      path: "/v1/issuer/recipients/discover",
+      body: () => ({ tenant: "rival", email: "rival-holder@example.test" }),
       expect: credential("issue", [404, "no_holder"]),
     },
     {
@@ -868,12 +985,75 @@ Deno.test({
       );
 
       await t.step(
+        "(h) discovery into another tenant needs its grant and refuses as an unknown email " +
+          "does; issuing to the OOBI it found needs no grant",
+        async () => {
+          // The issuer and verifier ("issue" is (g)'s, whose issuances it lists).
+          const ISSUER = "issue+verify";
+          const discover = (by: Record<string, string>, as: Caller = ISSUER) =>
+            send(as, "POST", "/v1/issuer/recipients/discover", by);
+          const issueTo = (recipient: Record<string, string>) =>
+            send(ISSUER, "POST", "/v1/issuer/credentials", {
+              schema: ADDRESS,
+              recipient,
+              attributes: ADDRESS_ATTRIBUTES,
+            });
+          const holder = { tenant: "rival", email: "rival-holder@example.test" };
+          const unknown = { tenant: "rival", email: "nobody@example.test" };
+          const noTenant = { tenant: "nowhere", email: "rival-holder@example.test" };
+          const ungranted = await discover(holder);
+          assert.equal(ungranted.status, 404);
+          for (const other of [unknown, noTenant]) {
+            const refused = await discover(other);
+            assert.deepEqual([refused.status, refused.body], [404, ungranted.body]);
+          }
+          const grantPath = `/v1/tenants/rival/recipient-grants/${signers[ISSUER].root}`;
+          const granted = await send("rival", "PUT", grantPath, {});
+          assert.equal(granted.status, 200, JSON.stringify(granted.body));
+          assert.equal(granted.body.issuer_aid, signers[ISSUER].root);
+          const listed = await send("rival", "GET", "/v1/tenants/rival/recipient-grants");
+          assert.ok(
+            listed.body.grants.some((g: { issuer_aid: string }) =>
+              g.issuer_aid === signers[ISSUER].root
+            ),
+          );
+          const found = await discover(holder);
+          assert.equal(found.status, 200, JSON.stringify(found.body));
+          assert.match(found.body.oobi, new RegExp(`/oobi/${found.body.aid}/mailbox/`));
+          // Another issuer of acme was not granted.
+          const other = await discover(holder, "issue");
+          assert.deepEqual([other.status, other.body], [404, ungranted.body]);
+          // Granted, an unknown email still answers the same.
+          assert.deepEqual((await discover(unknown)).body, ungranted.body);
+          const removed = await send("rival", "DELETE", grantPath);
+          assert.deepEqual(removed.body, { issuer_aid: signers[ISSUER].root, deleted: true });
+          assert.deepEqual((await discover(holder)).body, ungranted.body);
+          // The OOBI is enough to issue: no grant, and nothing pinned by the holder's tenant.
+          const issued = await issueTo({ oobi: found.body.oobi });
+          assert.equal(issued.status, 202, JSON.stringify(issued.body));
+          assert.equal(issued.body.credential.holder, found.body.aid);
+          // Discoveries into rival are limited, granted or not; the limit names no email.
+          let limited;
+          for (let i = 0; i < 70 && !limited; i++) {
+            const answer = await discover(i % 2 ? holder : unknown);
+            if (answer.status === 429) limited = answer;
+            else assert.equal(answer.status, 404);
+          }
+          assert.equal(limited?.body.code, "rate_limited");
+          // The issuer's own tenant is not limited by it.
+          const own = await discover({ email: emailOf("hold") });
+          assert.equal(own.status, 200, JSON.stringify(own.body));
+          assert.equal((await issueTo({ oobi: own.body.oobi })).status, 202);
+        },
+      );
+
+      await t.step(
         "(g) removing issue stops new issuance, not revoking what was issued",
         async () => {
           const issue = () =>
             send("issue", "POST", "/v1/issuer/credentials", {
               schema: ADDRESS,
-              recipient: emailOf("hold"),
+              recipient: { aid: signers.hold.root },
               attributes: ADDRESS_ATTRIBUTES,
             });
           const issued = await issue();

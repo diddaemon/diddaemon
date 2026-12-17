@@ -21,8 +21,10 @@ import { listOffers } from "../src/client/credentials.ts";
 import type { Session } from "../src/client/session.ts";
 import {
   type Device,
+  discovered,
   enroll,
   openWorld,
+  pendingGrants,
   prepareHolder,
   rejoin,
   until,
@@ -46,7 +48,7 @@ type ServiceAccount = { device: Device; group: string; lead: string };
 function* issue(serviceAccount: ServiceAccount) {
   const issued = yield* serviceAccount.device.request("/v1/issuer/credentials", {
     schema: ADDRESS,
-    recipient: "holder@example.test",
+    recipient: yield* discovered(serviceAccount.device, "holder@example.test"),
     attributes: ATTRIBUTES,
   });
   assert.equal(issued.status, 202, JSON.stringify(issued.body));
@@ -63,7 +65,7 @@ function* accept(holder: KernelRole, group: string, skip: Set<string>, label: st
   let grant: string | undefined;
   yield* until(
     () => {
-      grant = pendingGroupGrants(ops.issuance, { group: hab }).map((p) => p.grant)
+      grant = pendingGrants(holder, hab).map((p) => p.grant)
         .find((g) => !skip.has(g));
       return !!grant;
     },

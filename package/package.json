@@ -1,7 +1,7 @@
 {
   "name": "@diddaemon/client",
-  "version": "0.4.0",
-  "description": "DIDDaemon's browser client, request signing and Tenancy API caller",
+  "version": "0.5.0",
+  "description": "DIDDaemon's browser client, server-side issuer client, request signing and Tenancy API caller",
   "license": "Apache-2.0",
   "homepage": "https://github.com/diddaemon/diddaemon#readme",
   "bugs": { "url": "https://github.com/diddaemon/diddaemon/issues" },
@@ -38,6 +38,10 @@
     "./email": {
       "types": "./dist/client/email.d.ts",
       "default": "./dist/client/email.js"
+    },
+    "./issuer": {
+      "types": "./dist/client/issuer.d.ts",
+      "default": "./dist/client/issuer.js"
     },
     "./signing/http": {
       "types": "./dist/signing/http.d.ts",

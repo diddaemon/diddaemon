@@ -30,6 +30,7 @@ import { viewIn } from "./ports/harness.ts";
 import {
   authorRotation,
   type Device,
+  discovered,
   enroll,
   meetAgent,
   openDevice,
@@ -668,7 +669,7 @@ Deno.test({
 function* issueAndReceive(world: World, requester: Device, holder: Enrolled): Operation<string> {
   const started = yield* requester.request("/v1/issuer/credentials", {
     schema: ADDRESS,
-    recipient: "holder@example.test",
+    recipient: yield* discovered(requester, "holder@example.test"),
     attributes: ADDRESS_ATTRIBUTES,
   });
   assert.equal(started.status, 202, JSON.stringify(started.body));

@@ -59,12 +59,13 @@
  * custody listed; {@link finishRefill} is steps 3 and 4. Import and rebuild are idempotent, so an
  * interrupted refill is repeated whole.
  */
-import { concatBytes, parseBytes, type SerderKERI } from "cesr";
+import { concatBytes, parseBytes, type SerderACDC, type SerderKERI } from "cesr";
 import { run } from "effection";
 import {
   type AgentRuntime,
   type ApplyThread,
   type CredentialImportResult,
+  type Exchanger,
   exportApplyThread,
   exportDisclosureStream,
   type GroupDisclosure,
@@ -110,6 +111,26 @@ export interface WalletStatus {
   presentations: ApplyThread[];
   /** The registries whose roots the custodian holds for the root (`RegistryRoot.held`). */
   registries: string[];
+  /**
+   * The schemas of the credentials the disclosures carry, which the account's agent serves at
+   * `{agent path}/oobi/{said}`: a wallet resolves them before it imports the disclosures.
+   */
+  schemas: string[];
+}
+
+/** The schemas of every credential the Grants of `disclosures` carry, as `exc` retained them. */
+export function disclosedSchemas(
+  exc: Exchanger,
+  disclosures: readonly GroupDisclosure[],
+): string[] {
+  const saids = new Set<string>();
+  for (const { grant } of disclosures) {
+    for (const nest of exc.retainedInput(grant)?.nests ?? []) {
+      const schema = (nest.body as SerderACDC).schema;
+      if (typeof schema === "string") saids.add(schema);
+    }
+  }
+  return [...saids];
 }
 
 /** What one side holds for the root: custody's {@link WalletStatus}, or the wallet's own lists. */
@@ -193,10 +214,11 @@ export function refillPlan(mine: Holdings, theirs: Holdings): RefillPlan {
 }
 
 /** The account's agent answered a refill request with a status that is not OK. */
+/** The account's agent answered with an HTTP error: its status, never what the body said. */
 export class CustodyAnswerError extends Error {
   override name = "CustodyAnswerError";
-  constructor(readonly status: number, readonly body: string) {
-    super(`The account's agent answered ${status}: ${body}`);
+  constructor(readonly status: number) {
+    super(`The account's agent answered HTTP ${status}`);
   }
 }
 
@@ -320,7 +342,10 @@ export function refillRoutes(options: RefillRoutesOptions): RefillRoutes {
       sent = await send(path, route, attributes, payload);
     }
     const { response, said } = sent;
-    if (!response.ok) throw new CustodyAnswerError(response.status, await response.text());
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw new CustodyAnswerError(response.status);
+    }
     return await openAnswer(new Uint8Array(await response.arrayBuffer()), said);
   };
   const pull = async (lists: PullLists): Promise<Uint8Array> => {

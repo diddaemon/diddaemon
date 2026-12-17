@@ -13,7 +13,6 @@ import {
   approveGroupIssuanceExchange,
   issuanceStatus,
   messagize,
-  pendingGroupGrants,
   proposeGroupAdmit,
   Roles,
   waitForGroupIpex,
@@ -34,11 +33,13 @@ import {
   authorAsEdge,
   authorRotation,
   custodySeed,
+  discovered,
   enroll,
   gatewayRow,
   obtainSeed,
   openDevice,
   openWorld,
+  pendingGrants,
   prepareHolder,
   readPairing,
   SERVICE_ACCOUNT,
@@ -654,14 +655,14 @@ Deno.test({
         const holderAccountHab = holder.hby.habs.get(holderAccount.group)!;
         const issued = yield* serviceAccount.device.request("/v1/issuer/credentials", {
           schema: ADDRESS,
-          recipient: "holder@example.test",
+          recipient: yield* discovered(serviceAccount.device, "holder@example.test"),
           attributes: ADDRESS_ATTRIBUTES,
         });
         assert.equal(issued.status, 202, JSON.stringify(issued.body));
         let grant: string | undefined;
         yield* until(
           () => {
-            grant = pendingGroupGrants(ops.issuance, { group: holderAccountHab })[0]?.grant;
+            grant = pendingGrants(holder, holderAccountHab)[0]?.grant;
             return !!grant;
           },
           "the Grant at the holder",

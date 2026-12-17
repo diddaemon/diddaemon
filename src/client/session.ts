@@ -15,7 +15,7 @@
  * Framework-free; `apiBase` is the diddaemon origin, so another web app can use it too.
  */
 import { openWebWallet, type WebWallet, type WebWalletHealth } from "@keri-ts/wallet/web";
-import { type Siger, type Signer } from "cesr";
+import { parseBytes, type SerderKERI, type Siger, type Signer } from "cesr";
 import { createScope, run, spawn, suspend, withResolvers } from "effection";
 import { MemStoreOpener } from "keri-ts/db";
 import {
@@ -28,7 +28,6 @@ import {
   type KramConfig,
   messagize,
   openHabery,
-  pinSchemaBytes,
   type Relay,
   relayAuthorized,
   resolveOobi,
@@ -49,6 +48,7 @@ import {
   type WalletStatus,
 } from "../keri/refill.ts";
 import { rootInception, rootRotation } from "../keri/root.ts";
+import { escrowedSchemaOobis } from "../keri/schemas.ts";
 import { keystoreSecret, newAccountSeed, requestSeed, SeedRequestRefused } from "../keri/seed.ts";
 import { signHttpRequest } from "../signing/http.ts";
 import {
@@ -743,9 +743,10 @@ const introductions = (pairing: Pairing) =>
  * resolve the agent's OOBI, make the agent each edge's mailbox, and make it the account root's
  * mailbox (the group's reply, which an edge-led account's edge signature alone completes; an
  * account's root already names it, and its wallet holds that reply from its rejoin). Then
- * nothing may be missing.
+ * nothing may be missing, and the agent must hold each root's reply ({@link deliverRootMailbox}),
+ * by `deadline`.
  */
-async function onboard(wallet: WebWallet, relay: Relay): Promise<void> {
+async function onboard(wallet: WebWallet, relay: Relay, deadline: number): Promise<void> {
   for (const next of wallet.relayStatus()) {
     if (next.step === "resolve-oobi") {
       const resolved = await wallet.oobis.resolve(next.oobi);
@@ -765,25 +766,90 @@ async function onboard(wallet: WebWallet, relay: Relay): Promise<void> {
   if (missing.length > 0) {
     throw new Error(`The wallet's relay is not ready: ${JSON.stringify(missing)}`);
   }
+  const { hby } = wallet;
+  for (const hab of hby.habs.values()) {
+    if (hby.db.getHab(hab.pre)?.mid) await deliverRootMailbox(wallet, relay, hab.pre, deadline);
+  }
 }
 
 /**
- * Pin each schema the tenant pinned and the wallet does not hold, from the tenant's data OOBI
- * `/v1/tenants/{tenant}/oobi/{said}`, checking its bytes are the SAID's.
+ * Make sure the account's agent holds the root's `mailbox` reply naming it, delivering the
+ * reply again when it does not. keri-ts accepts the reply in the wallet as the edge signs it,
+ * before it reaches the agent, and keeps no outbox of the delivery: a page that navigates away
+ * mid-delivery leaves a wallet whose relay status lists nothing missing while its agent cannot
+ * route to the root, so nothing can reach the account. So this reads the agent's own state: the
+ * root's mailbox OOBI as the agent serves it. When that names no route, the wallet posts its
+ * accepted reply to the agent's mailbox admin route again, then reads until the agent serves it.
+ * An agent that already holds it is sent nothing.
  */
-async function pinServedSchemas(session: Session): Promise<void> {
-  const { hby } = session.wallet, { apiBase, tenant } = session;
-  const listed = await fetch(new URL(`/v1/tenants/${tenant}/directory`, apiBase));
-  if (!listed.ok) throw new Error("The tenant's directory is unavailable");
-  const { schemas }: { schemas: { said: string }[] } = await listed.json();
-  for (const { said } of schemas) {
-    if (hby.db.schema.get(said)) continue;
-    const served = await fetch(new URL(`/v1/tenants/${tenant}/oobi/${said}`, apiBase));
-    if (!served.ok) throw new Error(`The schema ${said} is unavailable`);
-    if (pinSchemaBytes(hby, new Uint8Array(await served.arrayBuffer())) !== said) {
-      throw new Error(`The tenant served other bytes for the schema ${said}`);
+async function deliverRootMailbox(
+  wallet: WebWallet,
+  relay: Relay,
+  root: string,
+  deadline: number,
+): Promise<void> {
+  for (let sent = false;;) {
+    if (await agentServesRootMailbox(relay, root)) return;
+    if (!sent) {
+      const done = await wallet.groups.completeMailbox(root, relay.aid);
+      if (done.outcome !== "authorized") {
+        throw new Error(`Delivering the root's mailbox reply again was ${done.outcome}`);
+      }
+      sent = true;
+      continue;
+    }
+    if (Date.now() > deadline) {
+      throw new Error("Timed out waiting for the account's agent to hold the root's mailbox reply");
+    }
+    await pause(500);
+  }
+}
+
+/** Whether the root's mailbox OOBI, as the account's agent serves it, names the agent. */
+async function agentServesRootMailbox(relay: Relay, root: string): Promise<boolean> {
+  const served = await fetch(`${agentPath(relay)}/oobi/${root}/mailbox/${relay.aid}`);
+  if (!served.ok) {
+    await served.body?.cancel();
+    return false;
+  }
+  return parseBytes(new Uint8Array(await served.arrayBuffer())).some(({ body }) => {
+    const reply = body as SerderKERI;
+    const a = reply.sad?.a as { cid?: string; role?: string; eid?: string } | undefined;
+    return reply.ilk === "rpy" && reply.route === "/end/role/add" && a?.cid === root &&
+      a?.role === "mailbox" && a?.eid === relay.aid;
+  });
+}
+
+/**
+ * Resolve from the account's own agent, whose URL is `agentUrl`, each schema of `saids` the wallet
+ * does not hold, and each one an exchange in its missing-schema escrow waits on, by its data OOBI
+ * `{agent URL}/oobi/{said}`: keri-ts pins the bytes only when they are the SAID's. The account's
+ * agent resolved the schema of every Grant to the root before the issuer sent it, so it serves the
+ * schemas of everything the account holds, listed by its tenant or not. Resolves to the URLs that
+ * did not resolve, each with keri-ts's reason.
+ */
+export async function resolveSchemas(
+  session: Session,
+  agentUrl: string,
+  saids: readonly string[] = [],
+): Promise<{ url: string; reason: string }[]> {
+  const { hby, oobis } = session.wallet;
+  const base = agentUrl.replace(/\/+$/, "");
+  const urls = new Set([
+    ...saids.filter((said) => !hby.db.schema.get(said)).map((said) => `${base}/oobi/${said}`),
+    ...escrowedSchemaOobis(hby, base),
+  ]);
+  const unresolved = [];
+  for (const url of urls) {
+    const resolved = await oobis.resolve(url);
+    if (resolved.outcome !== "resolved") {
+      unresolved.push({
+        url,
+        reason: resolved.outcome === "failed" ? resolved.reason : "timed out",
+      });
     }
   }
+  return unresolved;
 }
 
 /**
@@ -793,8 +859,8 @@ async function pinServedSchemas(session: Session): Promise<void> {
  * 1. `/status`: what custody holds for the root: disclosures, presentation threads (the requests
  *    the group answered) and registry roots.
  * 2. `restoreHistory`: pull and import the disclosures the wallet lacks, rebuild the inventory,
- *    then pull and import the presentation threads it lacks any message of. The tenant's schemas
- *    are pinned before the first import. The wallet is then reconciled
+ *    then pull and import the presentation threads it lacks any message of. The schemas of
+ *    custody's credentials are resolved from the account's agent before the first import. The wallet is then reconciled
  *    ({@link Session.reconciled}). A thread that does not import is logged, so the Applies the
  *    status listed are kept ({@link Session.custodyAnswered}) and read as answered either way.
  * 3. `finishRefill`: pull a root copy of each registry custody holds and the wallet does not, and
@@ -843,7 +909,7 @@ async function reconcileWallet(session: Session, state: Held): Promise<void> {
     }
     forgetEdge(state.storage, session.apiBase, session.tenant, session.edge.aid);
     await deleteWallet(state, root);
-    throw new ApiError(403, error.body, null);
+    throw new ApiError(403, "The account's agent refused this device's edge: sign in again.", null);
   }
 
   state.custodyAnswered = {
@@ -851,12 +917,20 @@ async function reconcileWallet(session: Session, state: Held): Promise<void> {
     applies: new Set(status.presentations.map((thread) => thread.apply)),
   };
 
-  // A stream carries no schemas: the tenant's are pinned once, before the first import.
+  // A stream carries no schemas: the ones custody's credentials name are resolved from the
+  // account's agent once, before the first import.
   let schemas: Promise<void> | undefined;
+  const resolveHeld = async () => {
+    const unresolved = await resolveSchemas(session, agentPath(relay), status.schemas);
+    if (unresolved.length) {
+      const [{ url, reason }] = unresolved;
+      throw new Error(`The schema OOBI ${url} did not resolve: ${reason}`);
+    }
+  };
   const history: WalletHistory = {
     ...storeHistory({ runtime: wallet.runtime, edge, root }),
     import: async (bytes) => {
-      await (schemas ??= pinServedSchemas(session));
+      await (schemas ??= resolveHeld());
       return await wallet.credentials.importStream(bytes);
     },
     rebuild: () => wallet.credentials.rebuild(),
@@ -1112,7 +1186,7 @@ export async function completeEnrollment(
     }
   }
   onProgress("agent");
-  await onboard(wallet, relay);
+  await onboard(wallet, relay, deadline);
   if (refill) await reconcile(session);
   onProgress("ready");
   return summary(session, pairing);
@@ -1177,7 +1251,7 @@ export async function signIn(
     pairing.account.status === "ready" && state.wallet &&
     joined(state.wallet, pairing, session.edge.aid)
   ) {
-    await onboard(state.wallet, pairing.agent!);
+    await onboard(state.wallet, pairing.agent!, Date.now() + (options.timeoutMs ?? 180_000));
     state.lead = pairing.account.lead;
     void reconcile(session).catch((error) => console.error(error));
     return summary(session, pairing);

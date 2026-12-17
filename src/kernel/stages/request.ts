@@ -44,10 +44,9 @@ import {
   type RequestOutcome,
   type RequestPayload,
 } from "../operations.ts";
-import { deliver, introduction } from "../keri.ts";
 import { exchange, type Lane, microsDate } from "../lane.ts";
 import { refuseUnreachable, rootHab } from "./anchor.ts";
-import { holderLearned, pinSchema } from "./issue.ts";
+import { meetHolder } from "./issue.ts";
 import type { Net, Step, Work } from "./work.ts";
 
 /** The credential-state labels an Unblind may open; "" is an update with no state. */
@@ -82,12 +81,9 @@ function applyDeadline(l: Lane, apply: string): string | undefined {
 }
 
 /**
- * The first step: learn the holder group's current KEL and its route from its OOBI, and the
- * holder's agent from its controller OOBI, then deliver the account's introduction to that agent
- * (the root's KEL, the agent identifier's KEL and location, and the root's `agent` end role), so
- * the holder's agent forwards the holder edge's answers to the account. Both OOBIs are resolved
- * afresh on every run: without the holder's current KEL the agent escrows the group's end-role
- * reply and cannot send to it. Then ask the holder group for a presentation of the schema,
+ * The first step: learn the holder group from its OOBI and introduce the account to the agent that
+ * takes the holder's messages ({@link meetHolder}), so that agent forwards the holder's answers to
+ * the account. Then ask the holder group for a presentation of the schema,
  * carrying the request id (a rerun finds the Apply and never makes a second), and pass the item
  * on once keri-ts has accepted the Apply and so its lifetime. Before anything is made or sent, an
  * account whose root has a member its agent cannot reach is refused.
@@ -97,23 +93,8 @@ export function* requestApply(net: Net, work: Work): Operation<Step> {
   const payload = payloadOf(work);
   const hab = rootHab(net, payload.root);
   refuseUnreachable(net, hab, payload.members);
-  if (!work.met) {
-    if (holderLearned(net, work, payload) === "wait") return "wait";
-    const member = localGroupMember(l.hby, hab.pre).pre!;
-    if (!l.runtime.postman.canReach(member, payload.holder)) {
-      throw new PermanentError("Unknown recipient: no route to the holder");
-    }
-    work.step = "delivering";
-    yield* deliver(
-      l.runtime,
-      member,
-      payload.agent.aid,
-      introduction(l.hby, hab, net.agent.endpoint),
-    );
-    // So the presentation does not escrow on a schema the tenant pinned after this agent opened.
-    pinSchema(net, payload);
-    work.met = true;
-  }
+  const member = localGroupMember(l.hby, hab.pre).pre!;
+  if ((yield* meetHolder(net, work, payload, hab, member)) === "wait") return "wait";
   if (!work.apply) {
     const found = findApply(l, hab, payload);
     if (found) {

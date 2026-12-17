@@ -129,6 +129,24 @@ export function kel(hby: Habery, pre: string): Uint8Array[] {
   return [...hby.db.clonePreIter(pre, 0)];
 }
 
+/**
+ * `pre`'s KEL as this store holds it, through its latest establishment event: the events that fix
+ * its current keys, which is all a receiver needs to verify what `pre` signs now. The interaction
+ * events after it are left out; a root anchors two for every credential it issues.
+ */
+export function keyState(hby: Habery, pre: string): Uint8Array[] {
+  const latest = hby.db.getKever(pre)?.lastEst.d;
+  const events: Uint8Array[] = [];
+  if (!latest) return events;
+  // Found by its SAID: the log keeps events a recovery rotation superseded, so positions in it are
+  // not sequence numbers.
+  for (const [, ordinal, said] of hby.db.fels.getAllItemIter(pre, 0)) {
+    events.push(hby.db.cloneEvtMsg(pre, ordinal, said));
+    if (said === latest) break;
+  }
+  return events;
+}
+
 /** The indices of the signatures this store holds on `pre`'s event `said`, accepted or escrowed. */
 export function signedAt(hby: Habery, pre: string, said: string): number[] {
   return hby.db.sigs.get([pre, said]).map((siger) => siger.index);
@@ -167,14 +185,16 @@ export function alignRotation(hby: Habery, pre: string, said: string): boolean {
 
 /**
  * What a sender needs to reach `member`, which has no location of its own, through the agent
- * identifier its `agent` end role names: the member's KEL, the agent identifier's inception, the
- * agent's location reply and the member's end-role reply, as this store accepted them. keri-ts's
- * Poster then delivers to the member at the agent's location.
+ * identifier its `agent` end role names: the member's and the agent identifier's key states
+ * ({@link keyState}), the agent's location reply and the member's end-role reply, as this store
+ * accepted them. keri-ts's Poster then delivers to the member at the agent's location. A root's
+ * later interaction events reach a peer with the root's exchanges, which keri-ts sends behind the
+ * sender's whole KEL.
  */
 export function introduction(hby: Habery, member: Hab, agent: Hab): Uint8Array[] {
   return [
-    ...kel(hby, member.pre),
-    ...kel(hby, agent.pre),
+    ...keyState(hby, member.pre),
+    ...keyState(hby, agent.pre),
     agent.loadLocScheme(agent.pre),
     loadAcceptedEndpointRole(member, agent.pre, Roles.agent),
   ];

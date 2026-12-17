@@ -14,20 +14,23 @@
  * `/multisig/icp` exn, and authors the root's inception as its lead: it never acts on a proposal
  * alone, only on one that names this item's own members and whose inception it makes itself, the
  * same event, to the SAID. It then makes the agent identifier the root's `agent` and `mailbox`,
- * delivers the signed event to the custodian and ends the item.
+ * delivers the signed event to the custodian, makes the tenant's registrar the root's `registrar`
+ * once that registrar has a public location, and ends the item.
  *
  * Nothing durable says which stage an item is in. Every step reads the keystore and finds its own
  * effect done after a crash (the group by its AID, the end roles accepted, the proposal held), so
  * a restart feeds every open item from `intake`.
  */
-import type { Operation } from "effection";
+import { call, type Operation } from "effection";
 import {
   endpointRoleAccepted,
   type Hab,
   proposeGroupEndpointRole,
   proposeGroupMailbox,
+  resolveOobi,
   Roles,
 } from "keri-ts/runtime";
+import type { RegistryUrls } from "../credentials.ts";
 import { retryAt } from "../../core/flow/backoff.ts";
 import type { EnrollmentRoot, GatewayReads } from "../../core/ports/gateway-reads.ts";
 import type { Inlet, Outlet } from "../../core/flow/connection.ts";
@@ -46,6 +49,8 @@ export interface AgentEnrollNet extends ItemNet {
   agent: ServiceAgent;
   /** What the agent reads of the gateway. */
   gateway: GatewayReads;
+  /** The tenant's registrar and observer; absent on a host that runs no registry role. */
+  registry?: RegistryUrls;
 }
 
 /** One enrollment in flight in its ServiceAgent. */
@@ -181,9 +186,55 @@ function* author(
     throw new PermanentError("The agent does not hold the inception custody proposed");
   }
   work.step = "author";
-  yield* endRoles(agent, hby.habs.get(proposal.gid)!);
+  const root = hby.habs.get(proposal.gid)!;
+  yield* endRoles(agent, root);
   yield* deliver(runtime, service.pre, custodian, kel(hby, proposal.gid));
+  if (net.registry) yield* registrarRole(agent, root, net.registry);
   return "next";
+}
+
+/** How long one read of the tenant's registrar may take. */
+const REGISTRAR_TIMEOUT_MS = 5000;
+
+/**
+ * Make the tenant's registrar the root's `registrar`, on S's signature alone as `agent` is, so
+ * the root's own OOBI (`{agent URL}/oobi/{root}`) names where its registries are, with the
+ * location the registrar signed, and a verifier in any tenant or deployment that pins the root by
+ * that OOBI finds them. Done once, here at enrolment, never before a publication, so nothing
+ * stands between a revocation and its publication. The agent learns its registrar's AID from the
+ * registrar itself (deployment configuration: the issuer trusts its own infrastructure) and its
+ * KEL and location from its controller OOBI. A registrar with no public location (a host without
+ * an HTTPS source) is named by no role; one that is down is a wait, so the enrollment retries
+ * until its deadline.
+ */
+function* registrarRole(agent: ServiceAgent, root: Hab, registry: RegistryUrls): Operation<void> {
+  const { hby, runtime } = agent;
+  const { aid, located } = yield* call(async () => {
+    const answer = await fetch(`${registry.registrar}/aid`, {
+      signal: AbortSignal.timeout(REGISTRAR_TIMEOUT_MS),
+    });
+    if (!answer.ok) {
+      await answer.body?.cancel();
+      throw new Error(`The registrar's AID answered ${answer.status}`);
+    }
+    return await answer.json() as { aid: string; located: boolean };
+  });
+  if (!located || endpointRoleAccepted(hby, root.pre, Roles.registrar, aid)) return;
+  if (!hby.db.getKever(aid)) {
+    const oobi = `${registry.registrar}/oobi/${aid}/controller`;
+    const resolved = yield* resolveOobi({ oobiery: runtime.oobiery, db: hby.db }, oobi);
+    if (resolved.status.state !== "resolved") {
+      throw new Error(`The registrar's OOBI is ${resolved.status.state}`);
+    }
+  }
+  yield* proposeGroupEndpointRole(hby, runtime.protocol, runtime.postman, root, {
+    eid: aid,
+    role: Roles.registrar,
+    allow: true,
+  });
+  if (!endpointRoleAccepted(hby, root.pre, Roles.registrar, aid)) {
+    throw new Error("The root's registrar end role is not accepted yet");
+  }
 }
 
 /**

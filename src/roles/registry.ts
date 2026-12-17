@@ -23,6 +23,18 @@
  * observer accepts only an HTTPS source, so its source is this role's public base over HTTPS (in a
  * deployment, the public origin behind Caddy). Without one the tenant's observer keeps its
  * keystore and allowlist but does not pull, and its route answers 503.
+ *
+ * **Across tenants and deployments.** With a source, each registrar signs its own https location,
+ * `{source}/{tenant}/registrar/`, and a `controller` end role, and serves them as its controller
+ * OOBI (`GET {registrar}/oobi/{aid}/controller`); `GET {registrar}/aid` names it to its own
+ * tenant's agents, which make it their roots' `registrar` at enrolment. Any observer may introduce
+ * itself (`POST {registrar}/introductions`, src/roles/introductions.ts) and then pull in bulk.
+ * Each tenant's observer reads the issuers its tenant pinned on the enrolment tock, resolves each
+ * one's OOBI in its own runtime, and adds as a source the https location that the registrar named
+ * by the issuer's accepted `registrar` end role signed, introducing itself there first. keri-ts
+ * fixes an Observer's sources at construction, so a changed source list replaces the tenant's
+ * Observer (`PulledObserver`), which keeps the current readers; the enrolment tock is its only
+ * writer.
  */
 import {
   healthResponse,
@@ -32,7 +44,17 @@ import {
 } from "../core/app/internal.ts";
 import { createObservationBaser, type ObservationBaser, Observer } from "@keri-ts/observer";
 import { Registrar } from "@keri-ts/registrar";
-import { call, type Operation, resource, type Scope, sleep, spawn, useScope } from "effection";
+import {
+  call,
+  type Operation,
+  resource,
+  type Scope,
+  sleep,
+  spawn,
+  type Task,
+  useScope,
+} from "effection";
+import { concatBytes } from "cesr";
 import {
   type AgentRuntime,
   beginOobi,
@@ -40,12 +62,26 @@ import {
   FetchHttpClient,
   type Hab,
   type Habery,
+  isCesrContentType,
   oobiStatus,
+  Roles,
   runAgentRuntime,
   settleRuntimeIngress,
   systemClock,
 } from "keri-ts/runtime";
-import type { GatewayReads, ServiceAgentRecord } from "../core/ports/gateway-reads.ts";
+import type {
+  GatewayReads,
+  IssuerSource,
+  ServiceAgentRecord,
+} from "../core/ports/gateway-reads.ts";
+import { errorText } from "../core/error-text.ts";
+import { boundedBytesOperation } from "../runtime/owned-body.ts";
+import {
+  introducedAid,
+  IntroductionRefused,
+  Introductions,
+  MAX_INTRODUCTION_BYTES,
+} from "./introductions.ts";
 import { agencyKey, keystoreSecrets } from "../agency/keys.ts";
 import { useHabery } from "../agency/keystore.ts";
 import { kramConfig, type KramWindows } from "../keri/kram.ts";
@@ -105,9 +141,13 @@ export interface Component {
 /** A tenant's registrar and observer. */
 export interface TenantRegistry {
   tenant: string;
-  registrar: Component & { registrar: Registrar };
-  /** `observer` is absent when the role has no HTTPS source. */
-  observer: Component & { observer?: Observer };
+  /**
+   * `located` is the https location the registrar signed, absent without a source; `introductions`
+   * bounds the observers that introduce themselves.
+   */
+  registrar: Component & { registrar: Registrar; located?: string; introductions: Introductions };
+  /** `pulled` is absent when the role has no HTTPS source. */
+  observer: Component & { pulled?: PulledObserver };
 }
 
 export interface RegistryNetwork {
@@ -204,7 +244,7 @@ export function runRegistryNetwork(
     const health = () => {
       const states: Record<string, { observer: ObserverState }> = {};
       for (const [name, registry] of tenants) {
-        states[name] = { observer: registry.observer.observer ? "pulling" : "no-https-source" };
+        states[name] = { observer: registry.observer.pulled ? "pulling" : "no-https-source" };
       }
       return { role: "registry" as const, tenants: states };
     };
@@ -233,9 +273,11 @@ function* serveComponent(
   request: Request,
 ): Operation<Response> {
   if (component === "registrar") {
+    const own = yield* serveRegistrarIdentity(registry, request);
+    if (own) return own;
     return yield* call(() => registry.registrar.registrar.handle(request));
   }
-  const observer = registry.observer.observer;
+  const observer = registry.observer.pulled?.observer;
   if (!observer) {
     yield* call(async () => await request.body?.cancel());
     return new Response("The observer has no HTTPS source to pull", { status: 503 });
@@ -270,23 +312,171 @@ function useTenantRegistry(
       registrarParts.runtime,
       kel(observerParts.hby, observerParts.hab.pre),
     );
-    const observer = yield* useObserver(tenant, observerParts, options);
+    const located = options.source && registrarUrl(options.source, tenant);
+    if (located) yield* locateRegistrar(registrarParts, located);
+    const pulled = yield* useObserver(tenant, observerParts, options);
     const registry: TenantRegistry = {
       tenant,
-      registrar: { ...registrarParts, registrar },
-      observer: { ...observerParts, observer },
+      registrar: { ...registrarParts, registrar, located, introductions: new Introductions() },
+      observer: { ...observerParts, pulled },
     };
     yield* spawn(() => enrolAgents(registry, options));
     yield* provide(registry);
   });
 }
 
-/** The tenant's observer over its source, pulling on its cadence; undefined without a source. */
+/** A tenant's own registrar's public URL under the role's HTTPS source. */
+function registrarUrl(source: ObserverSource, tenant: string): string {
+  return `${source.url}/${tenant}/registrar/`;
+}
+
+/**
+ * The registrar's own signed https location and `controller` end role, which its controller OOBI
+ * serves; made again only when the role's source moved.
+ */
+function* locateRegistrar(parts: Component, url: string): Operation<void> {
+  const { hab } = parts;
+  if (hab.fetchUrls(hab.pre, "https").https === url) return;
+  yield* settleRuntimeIngress(parts.runtime, [
+    hab.makeLocScheme(url, hab.pre, "https"),
+    hab.makeEndRole(hab.pre, Roles.controller, true),
+  ]);
+}
+
+/**
+ * What the registrar's path serves beside keri-ts's registrar: `GET /aid`, its AID and whether it
+ * signed a location, for its own tenant's agents; `GET /oobi/{aid}/controller`, its controller OOBI
+ * (its KEL, signed location and `controller` role), once located; and `POST /introductions`, an
+ * observer's KEL, which lets that observer pull ({@link introduce}). Undefined for anything else.
+ */
+function* serveRegistrarIdentity(
+  registry: TenantRegistry,
+  request: Request,
+): Operation<Response | undefined> {
+  const { hab, located } = registry.registrar;
+  const path = new URL(request.url).pathname;
+  if (path === "/aid" && request.method === "GET") {
+    return Response.json({ aid: hab.pre, located: !!located });
+  }
+  if (path === `/oobi/${hab.pre}/controller` && request.method === "GET") {
+    if (!located) return new Response("The registrar has no public location", { status: 404 });
+    return new Response(hab.replyToOobi(hab.pre, Roles.controller).slice().buffer, {
+      headers: { "Content-Type": "application/json+cesr", "Oobi-Aid": hab.pre },
+    });
+  }
+  if (path !== "/introductions" || request.method !== "POST") return undefined;
+  try {
+    return Response.json({ observer: yield* introduce(registry, request) });
+  } catch (error) {
+    if (!(error instanceof IntroductionRefused)) throw error;
+    yield* call(async () => await request.body?.cancel().catch(() => {}));
+    const headers = error.status === 429 ? { "Retry-After": "60" } : undefined;
+    return new Response(error.message, { status: error.status, headers });
+  }
+}
+
+/**
+ * Take one introduction: within the minute's bound, a CESR body of at most
+ * {@link MAX_INTRODUCTION_BYTES} that is one AID's KEL, ingested into the registrar's keystore
+ * through KRAM like any message. Once its key state is held, the AID may pull; the observer
+ * introduced longest ago is forgotten past the bound on how many are held. The registrar's own
+ * observer is configured at start and never counted.
+ */
+function* introduce(registry: TenantRegistry, request: Request): Operation<string> {
+  const { registrar, introductions, hby, runtime } = registry.registrar;
+  if (!isCesrContentType(request.headers.get("content-type"))) {
+    throw new IntroductionRefused(415, "Expected CESR");
+  }
+  introductions.admit(Date.now());
+  let bytes: Uint8Array;
+  try {
+    bytes = yield* boundedBytesOperation(request, MAX_INTRODUCTION_BYTES);
+  } catch {
+    throw new IntroductionRefused(
+      413,
+      `An introduction is at most ${MAX_INTRODUCTION_BYTES} bytes`,
+    );
+  }
+  const aid = introducedAid(bytes);
+  // The registrar's own observer is configured at start, never introduced or forgotten.
+  if (aid === registry.observer.hab.pre) return aid;
+  yield* settleRuntimeIngress(runtime, [bytes]);
+  if (!hby.db.getKever(aid)) throw new IntroductionRefused(400, "The KEL did not verify");
+  registrar.setObserver(aid, true);
+  for (const forgotten of introductions.introduce(aid)) registrar.setObserver(forgotten, false);
+  return aid;
+}
+
+/**
+ * A tenant's observer, the one owner of its keri-ts Observer: keri-ts fixes an Observer's sources
+ * at construction, so a new source list replaces the Observer and its pull task, and the readers
+ * are kept here and handed to each new one. Only the tenant's enrolment tock writes it; requests
+ * read {@link observer}, the current one.
+ */
+class PulledObserver {
+  #observer: Observer;
+  #pulling: Task<void>;
+  readonly #readers = new Set<string>();
+
+  constructor(
+    private readonly parts: Component,
+    readonly records: ObservationBaser,
+    private readonly scope: Scope,
+    private readonly source: ObserverSource,
+    private readonly intervalMs: number,
+    own: string,
+  ) {
+    this.#observer = this.#build([own]);
+    this.#pulling = this.#pull();
+  }
+
+  /** The Observer that serves the tenant's verifiers now. */
+  get observer(): Observer {
+    return this.#observer;
+  }
+
+  /** The URLs the Observer pulls, its own registrar's first. */
+  get sources(): string[] {
+    return this.#observer.sources.map((source) => source.url);
+  }
+
+  /** Make the readers exactly `wanted`, on the current Observer. */
+  setReaders(wanted: ReadonlySet<string>): void {
+    for (const aid of wanted.difference(this.#readers)) this.#observer.setReader(aid, true);
+    for (const aid of this.#readers.difference(wanted)) this.#observer.setReader(aid, false);
+    this.#readers.clear();
+    for (const aid of wanted) this.#readers.add(aid);
+  }
+
+  /** Pull exactly `urls`, in order: unchanged, nothing happens; else a new Observer pulls them. */
+  *setSources(urls: readonly string[]): Operation<void> {
+    const current = this.sources;
+    if (current.length === urls.length && current.every((url, i) => url === urls[i])) return;
+    const observer = this.#build(urls);
+    yield* this.#pulling.halt();
+    this.#observer = observer;
+    this.#pulling = this.#pull();
+  }
+
+  #build(urls: readonly string[]): Observer {
+    return new Observer(this.parts.runtime.protocol, this.parts.runtime.acdc!.store, this.records, {
+      sources: urls.map((url) => ({ url, ...trustFor(this.source, url) })),
+      readers: [...this.#readers],
+    });
+  }
+
+  #pull(): Task<void> {
+    const observer = this.#observer, hab = this.parts.hab, intervalMs = this.intervalMs;
+    return this.scope.run(() => observer.run(hab, { intervalMs }));
+  }
+}
+
+/** The tenant's observer over its own registrar, pulling on its cadence; none without a source. */
 function* useObserver(
   tenant: string,
   parts: Component,
   options: RegistryNetworkOptions,
-): Operation<Observer | undefined> {
+): Operation<PulledObserver | undefined> {
   if (!options.source) return undefined;
   const records = yield* resource<ObservationBaser>(function* (provide) {
     const baser = yield* createObservationBaser({
@@ -299,13 +489,14 @@ function* useObserver(
       yield* baser.close();
     }
   });
-  const { url, caFile, certName } = options.source;
-  const observer = new Observer(parts.runtime.protocol, parts.runtime.acdc!.store, records, {
-    sources: [{ url: `${url}/${tenant}/registrar/`, caFile, certName }],
-    readers: [],
-  });
-  yield* spawn(() => observer.run(parts.hab, { intervalMs: options.pullMs ?? PULL_MS }));
-  return observer;
+  return new PulledObserver(
+    parts,
+    records,
+    yield* useScope(),
+    options.source,
+    options.pullMs ?? PULL_MS,
+    registrarUrl(options.source, tenant),
+  );
 }
 
 /**
@@ -337,13 +528,15 @@ function* useComponent(
 
 /**
  * The tenant's enrolment, on every tock: one read of its service agents from the gateway, shared
- * by the registrar's publishers and the observer's readers, whose KELs each component learns.
+ * by the registrar's publishers and the observer's readers, whose KELs each component learns; and,
+ * with a source, one read of the issuers the tenant pinned, which the observer follows
+ * ({@link followIssuers}). The observer's readers go to its current Observer, whichever that is.
  */
 function* enrolAgents(registry: TenantRegistry, options: RegistryNetworkOptions) {
   const { registrar } = registry.registrar;
-  const { observer } = registry.observer;
-  const publishers = new Set<string>(), readers = new Set<string>();
+  const publishers = new Set<string>();
   const registrarAsked = new Set<string>(), observerAsked = new Set<string>();
+  const following = new Following();
   while (true) {
     try {
       const agents = yield* options.reads.serviceAgents(registry.tenant);
@@ -352,16 +545,130 @@ function* enrolAgents(registry: TenantRegistry, options: RegistryNetworkOptions)
       const wanted = new Set(agents.map((agent) => agent.aid));
       for (const aid of wanted.difference(publishers)) registrar.setPublisher(aid, true);
       for (const aid of publishers.difference(wanted)) registrar.setPublisher(aid, false);
-      for (const aid of wanted.difference(readers)) observer?.setReader(aid, true);
-      for (const aid of readers.difference(wanted)) observer?.setReader(aid, false);
-      for (const enrolled of [publishers, readers]) {
-        enrolled.clear();
-        for (const aid of wanted) enrolled.add(aid);
-      }
+      publishers.clear();
+      for (const aid of wanted) publishers.add(aid);
+      registry.observer.pulled?.setReaders(wanted);
     } catch (error) {
       console.error("registry role: enrolment failed", registry.tenant, error);
     }
+    if (registry.observer.pulled && options.source) {
+      try {
+        const pinned = yield* options.reads.pinnedIssuers(registry.tenant);
+        yield* followIssuers(registry, pinned, following, options.source, options);
+      } catch (error) {
+        console.error("registry role: following pinned issuers failed", registry.tenant, error);
+      }
+    }
     yield* sleep(options.tockMs ?? TOCK_MS);
+  }
+}
+
+/** What a tenant's observer remembers between tocks of following its pinned issuers. */
+class Following {
+  /** The OOBIs it began resolving. */
+  readonly asked = new Set<string>();
+  /** When it last introduced itself to each foreign registrar, in milliseconds. */
+  readonly introduced = new Map<string, number>();
+}
+
+/**
+ * Follow the issuers the tenant pinned (AID and OOBI, data read on the tock): resolve each OOBI in
+ * the observer's own runtime, and pull, beside the tenant's own registrar, the https location
+ * that the registrar named by each issuer's accepted `registrar` end role signed. Nothing here
+ * builds a URL from a tenant name or asks the gateway where a registrar is: an issuer pinned by an
+ * OOBI that carries no `registrar` role adds no source, and an unpinned issuer's registrar stops
+ * being pulled. Before it pulls a foreign registrar, and again once its pulls there have gone
+ * stale (the registrar restarted and forgot it), the observer introduces itself.
+ */
+function* followIssuers(
+  registry: TenantRegistry,
+  pinned: readonly IssuerSource[],
+  following: Following,
+  source: ObserverSource,
+  options: RegistryNetworkOptions,
+): Operation<void> {
+  const component = registry.observer, pulled = component.pulled!;
+  const deps = { oobiery: component.runtime.oobiery, db: component.hby.db };
+  for (const { oobi } of pinned) {
+    const state = oobiStatus(deps, oobi).state;
+    if (state === "resolved" || (following.asked.has(oobi) && state === "pending")) continue;
+    beginOobi(deps, oobi);
+    following.asked.add(oobi);
+  }
+  const own = registrarUrl(source, registry.tenant);
+  const wanted = [own];
+  for (const { aid, oobi } of pinned) {
+    if (oobiStatus(deps, oobi).state !== "resolved" || !component.hby.db.getKever(aid)) continue;
+    for (const [keys, end] of component.hby.db.ends.getTopItemIter([aid], { topive: true })) {
+      const [, role, eid] = keys;
+      if (role !== Roles.registrar || !eid || !(end.allowed || end.enabled)) continue;
+      const url = component.hab.fetchUrls(eid, "https").https;
+      if (url && !wanted.includes(url)) wanted.push(url);
+    }
+  }
+  const pullMs = options.pullMs ?? PULL_MS;
+  const staleAfter = Math.max(3 * pullMs, MIN_INTRODUCE_AFTER_MS);
+  const now = Date.now();
+  for (const url of wanted.slice(1)) {
+    const seen = pulled.records.observations.get([url]);
+    const fresh = seen && now - Date.parse(seen.completed) < staleAfter;
+    const recent = now - (following.introduced.get(url) ?? -Infinity) < staleAfter;
+    if (fresh || recent) continue;
+    following.introduced.set(url, now);
+    yield* introduceObserver(component, url, source);
+  }
+  for (const url of following.introduced.keys()) {
+    if (!wanted.includes(url)) following.introduced.delete(url);
+  }
+  yield* pulled.setSources(wanted);
+}
+
+/**
+ * The TLS trust a source URL is pulled with: the role's own CA and certificate name for a URL at
+ * its own source's origin, which may be a private CA; the public roots for any other.
+ */
+function trustFor(source: ObserverSource, url: string): { caFile?: string; certName?: string } {
+  if (new URL(url).origin !== new URL(source.url).origin) return {};
+  return { caFile: source.caFile, certName: source.certName };
+}
+
+/** The least time between two introductions of an observer to one registrar. */
+const MIN_INTRODUCE_AFTER_MS = 15_000;
+/** How long one introduction may take. */
+const INTRODUCE_TIMEOUT_MS = 4000;
+
+/**
+ * Post the observer's KEL to a registrar's `introductions`, over HTTPS as any stranger would, with
+ * the source's trust. A refusal or a failure is logged; the next stale tock tries again.
+ */
+function* introduceObserver(
+  component: Component,
+  url: string,
+  trust: ObserverSource,
+): Operation<void> {
+  const { caFile } = trustFor(trust, url);
+  const client = caFile
+    ? Deno.createHttpClient({ caCerts: [yield* call(() => Deno.readTextFile(caFile))] })
+    : undefined;
+  try {
+    const body = concatBytes(...kel(component.hby, component.hab.pre));
+    const response = yield* call(() =>
+      fetch(`${url}introductions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/cesr" },
+        body: body.slice().buffer,
+        client,
+        signal: AbortSignal.timeout(INTRODUCE_TIMEOUT_MS),
+      } as RequestInit)
+    );
+    yield* call(async () => await response.body?.cancel());
+    if (!response.ok) {
+      console.error("registry role: introduction refused", url, response.status);
+    }
+  } catch (error) {
+    console.error("registry role: introduction failed", url, errorText(error));
+  } finally {
+    client?.close();
   }
 }
 

@@ -185,12 +185,11 @@ export interface CredentialQuery {
   /** Whether the account's active edge has named the account's agent its mailbox. */
   agentAuthorized(account: string): Promise<boolean>;
   /**
-   * The account of `tenant` with the email, or whose root AID or one of whose edges is `aid`;
-   * undefined when there is none.
+   * The account of `tenant` with the email, or the account of any tenant whose root AID or one of
+   * whose edges is `aid`; undefined when there is none.
    */
   recipient(
-    tenant: string,
-    by: { email: string } | { aid: string },
+    by: { tenant: string; email: string } | { aid: string },
   ): Promise<RecipientAccount | undefined>;
   /** The account's issuance or revocation `id`, or undefined. */
   operation(account: string, id: string): Promise<CredentialOperation | undefined>;

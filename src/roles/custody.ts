@@ -32,6 +32,7 @@ import { ROOT } from "../kernel/keri.ts";
 import { accountFeed, runRoleNetwork } from "./network.ts";
 import { boundedBytesOperation } from "../runtime/owned-body.ts";
 import {
+  disclosedSchemas,
   PULL_ROUTE,
   type PullLists,
   PUSH_ROUTE,
@@ -281,12 +282,14 @@ function* walletStatus(agent: CustodyAgent, request: Request): Operation<Respons
   if (asked instanceof Response) return asked;
   const { hby, runtime } = agent;
   const kever = hby.db.getKever(asked.root)!;
+  const disclosures = listGroupDisclosures(hby, runtime.exc, asked.root);
   const status: WalletStatus = {
     sn: kever.sn,
     head: kever.said,
-    disclosures: listGroupDisclosures(hby, runtime.exc, asked.root),
+    disclosures,
     presentations: listApplyThreads(hby, runtime.exc, asked.root),
     registries: runtime.registryRoot!.held(asked.root),
+    schemas: disclosedSchemas(runtime.exc, disclosures),
   };
   return sealedAnswer(agent, asked, status);
 }

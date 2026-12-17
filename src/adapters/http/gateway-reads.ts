@@ -6,6 +6,7 @@ import {
   type EnrollmentRoot,
   GatewayDenied,
   type GatewayReads,
+  type IssuerSource,
   type RotationView,
   type ServiceAgentRecord,
 } from "../../core/ports/gateway-reads.ts";
@@ -58,6 +59,15 @@ export class HttpGatewayReads implements GatewayReads {
       agents.every((agent) => typeof agent?.account === "string" && typeof agent?.aid === "string");
     if (!shaped) throw new Error("The gateway's answer is unreadable");
     return agents.map(({ account, aid }) => ({ account, aid }));
+  }
+
+  *pinnedIssuers(tenant: string): Operation<IssuerSource[]> {
+    const path = `/internal/tenants/${tenant}/issuers`;
+    const pinned = JSON.parse(yield* this.#readAll(tenant, path));
+    const shaped = Array.isArray(pinned) &&
+      pinned.every((issuer) => typeof issuer?.aid === "string" && typeof issuer?.oobi === "string");
+    if (!shaped) throw new Error("The gateway's answer is unreadable");
+    return pinned.map(({ aid, oobi }) => ({ aid, oobi }));
   }
 
   *schemas(tenant: string): Operation<Uint8Array[]> {

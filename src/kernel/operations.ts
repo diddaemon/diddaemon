@@ -179,15 +179,14 @@ export interface RotateOutcome {
 }
 
 /**
- * A holder group, the mailbox OOBI the agent learns it from
- * (`{custody URL}/{agent AID}/oobi/{root}/mailbox/{agent AID}`), and the holder's own agent: the
- * CustodyAgent that relays for it, by its AID and controller OOBI. The issuing or verifying agent
- * delivers its introduction to that agent, so the holder's answers can reach the account.
+ * A holder root and the OOBI the account's agent learns it from: any OOBI of the root, from any
+ * host. Without one the agent must already hold the root's key state and route. The agent finds
+ * where the holder takes messages, and the agent it introduces the account to, from the root's
+ * `mailbox`, `agent` or `controller` end roles and the locations its OOBI gave.
  */
 export interface Holder {
   holder: string;
-  oobi: string;
-  agent: { aid: string; oobi: string };
+  oobi?: string;
 }
 
 /** Issue one credential of `schema` to the holder root `holder`. */
@@ -198,6 +197,11 @@ export interface IssuePayload extends Holder {
    * (base64), the account's root, and the root's members by role.
    */
   schema_raw: string;
+  /**
+   * The schema's data OOBI, which the account's agent introduces to the holder's agent before the
+   * Grant: the issuer's own agent's, `{agent URL}/oobi/{said}`.
+   */
+  schema_oobi: string;
   root: string;
   members: Member[];
   /** The schema's own attributes; the stage adds `d`, `i` and `dt`. */

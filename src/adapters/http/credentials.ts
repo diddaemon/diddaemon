@@ -3,6 +3,7 @@ import type { Caller } from "../../core/app/authenticator.ts";
 import {
   admitCredentialWork,
   credentialOperation,
+  discoverRecipient,
   issue,
   listIssued,
   readRequest,
@@ -14,7 +15,7 @@ import {
 } from "../../core/app/credentials.ts";
 import type { Services } from "../../core/app/services.ts";
 import { accountEmail } from "../../core/email.ts";
-import { isLowercaseUuid, isSaid } from "../../core/ids.ts";
+import { isLowercaseUuid, isSaid, isUuid } from "../../core/ids.ts";
 import { base64ToBytes, bytesToBase64 } from "../../keri/bytes.ts";
 import { exact, HttpError } from "./errors.ts";
 import type { Reply } from "./reply.ts";
@@ -46,14 +47,32 @@ export function* credentialRoute(
   switch (useCase) {
     case "issue": {
       const actor = yield* admitCredentialWork(services, caller, "issue");
-      exact(body, ["schema", "recipient", "attributes"]);
+      const optional = "operation_id" in body ? ["operation_id"] : [];
+      exact(body, ["schema", "recipient", "attributes", ...optional]);
       const schema = yield* usableSchema(services, actor, body.schema);
       const attributes = credentialAttributes(body.attributes);
       const recipient = recipientOf(body.recipient);
-      return {
-        body: withStatusUrl(yield* issue(services, actor, { schema, recipient, attributes })),
-        status: 202,
+      if ("operation_id" in body && !isUuid(body.operation_id)) {
+        throw new HttpError(400, "A valid operation reference is required.");
+      }
+      const operationId = (body.operation_id as string | undefined)?.toLowerCase();
+      const issuance = { schema, recipient, attributes, operationId };
+      return { body: withStatusUrl(yield* issue(services, actor, issuance)), status: 202 };
+    }
+    case "discoverRecipient": {
+      const actor = yield* admitCredentialWork(services, caller, "discoverRecipient");
+      const optional = "tenant" in body ? ["tenant"] : [];
+      exact(body, ["email", ...optional]);
+      const text = (field: unknown, max: number) =>
+        typeof field === "string" && field.length > 0 && field.length <= max;
+      if (!text(body.email, 320) || ("tenant" in body && !text(body.tenant, 64))) {
+        throw new HttpError(400, "Name the recipient to discover as {email} or {tenant, email}.");
+      }
+      const by = {
+        email: accountEmail(body.email),
+        ...("tenant" in body ? { tenant: body.tenant as string } : {}),
       };
+      return { body: yield* discoverRecipient(services, actor, by) };
     }
     case "listIssued": {
       const actor = yield* admitCredentialWork(services, caller, "listIssued");
@@ -78,8 +97,11 @@ export function* credentialRoute(
       if (typeof body.request_id !== "string" || !REQUEST_ID.test(body.request_id)) {
         throw new HttpError(400, "Provide a request_id of up to 128 URL-safe characters.");
       }
-      if (!isSaid(body.holder)) throw new HttpError(400, "Name the holder by its root AID.");
-      const ask = { schema, holder: body.holder, requestId: body.request_id };
+      // A bare root AID is the holder too.
+      const holder = isSaid(body.holder)
+        ? { aid: body.holder }
+        : recipientOf(body.holder, "holder");
+      const ask = { schema, holder, requestId: body.request_id };
       const requested = yield* requestPresentation(services, actor, ask);
       const status_url = `/v1/verifier/requests/${requested.request_id}`;
       return { body: { ...requested, status_url }, status: 202 };
@@ -124,12 +146,45 @@ function credentialAttributes(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-/** A recipient named by an account's email, or by its root or edge AID. */
-function recipientOf(value: unknown): Recipient {
-  if (typeof value !== "string" || value.length > 320) {
-    throw new HttpError(400, "Name the recipient by AID or email.");
+/** The longest OOBI a recipient may be named by. */
+const MAX_OOBI = 2048;
+
+/**
+ * A recipient, exactly one of `{oobi}`, an http or https OOBI of the holder root, `{base}/oobi/{aid}`
+ * with an optional role and endpoint after it, from any host; and `{aid}`, an AID the account's
+ * agent already resolved or this host serves.
+ */
+function recipientOf(value: unknown, what = "recipient"): Recipient {
+  const invalid = () =>
+    new HttpError(400, `Name the ${what} as {oobi}, an OOBI of its root, or {aid}.`);
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw invalid();
+  const fields = value as Record<string, unknown>;
+  const keys = Object.keys(fields).sort().join(",");
+  if (keys === "aid" && isSaid(fields.aid)) return { aid: fields.aid };
+  if (keys !== "oobi" || typeof fields.oobi !== "string" || fields.oobi.length > MAX_OOBI) {
+    throw invalid();
   }
-  return value.includes("@") ? { email: accountEmail(value) } : { aid: value };
+  const oobi = oobiUrl(fields.oobi);
+  if (!oobi) {
+    throw new HttpError(400, "An OOBI is an http or https URL with /oobi/{AID} in its path.");
+  }
+  return oobi;
+}
+
+/** `text` as an OOBI URL and the AID its path names after its last `/oobi/`, or undefined. */
+function oobiUrl(text: string): { oobi: URL; aid: string } | undefined {
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    return undefined;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
+  const segments = url.pathname.split("/");
+  const at = segments.lastIndexOf("oobi");
+  const aid = segments[at + 1];
+  if (at < 0 || !isSaid(aid) || segments.length > at + 4) return undefined;
+  return { oobi: url, aid };
 }
 
 function canonicalBase64(value: string): boolean {

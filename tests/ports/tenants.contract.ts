@@ -124,6 +124,75 @@ export function tenantStoreContract(adapter: string, make: MakeDatabase) {
       assert.deepEqual(deleted, [true, false, undefined]);
     });
 
+    test("recipient grants are kept once per issuer, listed by AID and deleted", function* (db) {
+      const [first, second] = ["E" + "b".repeat(43), "E" + "a".repeat(43)];
+      const [granted, again] = yield* writeIn(db, (s) =>
+        call(async () => [
+          await s.tenants.putRecipientGrant("default", first),
+          await s.tenants.putRecipientGrant("default", first),
+          await s.tenants.putRecipientGrant("default", second),
+        ]));
+      assert.equal(granted.issuerAid, first);
+      assert.equal(again.grantedAt.getTime(), granted.grantedAt.getTime());
+      const [listed, one, none] = yield* viewIn(db, (q) =>
+        call(async () =>
+          [
+            (await q.tenants.recipientGrants("default")).map((g) => g.issuerAid),
+            await q.tenants.recipientGrant("default", first),
+            await q.tenants.recipientGrant("default", "E" + "c".repeat(43)),
+          ] as const
+        ));
+      assert.deepEqual(listed, [second, first]);
+      assert.equal(one?.issuerAid, first);
+      assert.equal(none, undefined);
+      const deleted = yield* writeIn(db, (s) =>
+        call(async () => [
+          await s.tenants.deleteRecipientGrant("default", first),
+          await s.tenants.deleteRecipientGrant("default", first),
+          await s.tenants.recipientGrant("default", first),
+        ]));
+      assert.deepEqual(deleted, [true, false, undefined]);
+    });
+
+    test(
+      "an issuer is pinned once per AID; a second pin replaces its name and OOBI",
+      function* (db) {
+        const aid = "E" + "p".repeat(43), other = "E" + "q".repeat(43);
+        const [pinned, replaced] = yield* writeIn(db, (s) =>
+          call(async () => {
+            const pinned = await s.tenants.pinIssuer("default", {
+              aid,
+              name: "State",
+              oobi: `https://issuer.example/oobi/${aid}`,
+            });
+            await s.tenants.pinIssuer("default", {
+              aid: other,
+              name: "Other",
+              oobi: "https://o/x",
+            });
+            const replaced = await s.tenants.pinIssuer("default", {
+              aid,
+              name: "State Office",
+              oobi: `https://moved.example/oobi/${aid}`,
+            });
+            return [pinned, replaced];
+          }));
+        assert.equal(replaced.pinnedAt.getTime(), pinned.pinnedAt.getTime());
+        const listed = yield* viewIn(db, (q) => call(() => q.tenants.pinnedIssuers("default")));
+        assert.deepEqual(listed.map(({ aid, name, oobi }) => ({ aid, name, oobi })), [
+          { aid, name: "State Office", oobi: `https://moved.example/oobi/${aid}` },
+          { aid: other, name: "Other", oobi: "https://o/x" },
+        ]);
+        const removed = yield* writeIn(db, (s) =>
+          call(async () => [
+            await s.tenants.unpinIssuer("default", aid),
+            await s.tenants.unpinIssuer("default", aid),
+            (await s.tenants.pinnedIssuers("default")).map((p) => p.aid),
+          ]));
+        assert.deepEqual(removed, [true, false, [other]]);
+      },
+    );
+
     test("request counts add up per tenant and day", function* (db) {
       yield* writeIn(db, (s) =>
         call(async () => {

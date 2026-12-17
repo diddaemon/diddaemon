@@ -9,7 +9,12 @@ import {
   readRotation,
   ReportRefused,
 } from "../../core/app/reports.ts";
-import { readSchemas, readServiceAgents, readTenants } from "../../core/app/tenant-reads.ts";
+import {
+  readPinnedIssuers,
+  readSchemas,
+  readServiceAgents,
+  readTenants,
+} from "../../core/app/tenant-reads.ts";
 import { bytesToBase64 } from "../../keri/bytes.ts";
 import { type InternalCaller, InternalPeers } from "../../core/app/peers.ts";
 import type { SigningIdentity } from "../../core/app/internal.ts";
@@ -42,8 +47,8 @@ const OPERATION_ROTATION = /^\/internal\/operations\/([^/]+)\/rotation$/;
 /** The registry role's read of the tenants. */
 const TENANTS = "/internal/tenants";
 
-/** A role's read of one tenant's service agents, or of the schemas it pinned. */
-const TENANT_READ = /^\/internal\/tenants\/([^/]+)\/(agents|schemas)$/;
+/** A role's read of one tenant's service agents, or of the schemas or the issuers it pinned. */
+const TENANT_READ = /^\/internal\/tenants\/([^/]+)\/(agents|schemas|issuers)$/;
 
 /** The status of each way the report use case refuses a report. */
 const REFUSAL_STATUS = {
@@ -85,6 +90,9 @@ export function* answerInternal(
     const [, tenant, what] = tenantPath;
     if (what === "agents") {
       return yield* tenantRead(() => readServiceAgents(services, caller, tenant));
+    }
+    if (what === "issuers") {
+      return yield* tenantRead(() => readPinnedIssuers(services, caller, tenant));
     }
     return yield* tenantRead(function* () {
       return (yield* readSchemas(services, caller, tenant)).map(bytesToBase64);

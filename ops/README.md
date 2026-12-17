@@ -15,6 +15,7 @@ How to run diddaemon, and the checks that guard the operations files. A short st
 | `test-caddy.sh IMAGE`     | The Caddyfile in front of a stand-in upstream                                    |
 | `test-runtime.sh IMAGE`   | The runtime image: user, read-only filesystem, roles, restart                    |
 | `test-browser.sh`         | The browser suite against an isolated backend                                    |
+| `test-shard.sh N M`       | One of M shares of the whole test suite; CI runs four                            |
 | `create-test-database.sh` | Makes an empty `_test` database for a check                                      |
 | `build-package.sh`        | Builds `@diddaemon/client` into `package/dist`                                   |
 | `perf/`                   | A load harness (see its README)                                                  |

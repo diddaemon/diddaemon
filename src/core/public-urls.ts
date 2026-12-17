@@ -72,6 +72,16 @@ export function agentOobi(urls: PublicUrls, tenant: string, root: string, agent:
 }
 
 /**
+ * A service-led account root's own OOBI, carrying every end role it published (`agent`,
+ * `registrar`) with each endpoint's location, served by its agent at `{agent URL}/oobi/{root}`.
+ * A relying party pins an issuer by this OOBI: its observer finds there the registrar the root's
+ * signed `registrar` role names, which the agent OOBI does not carry.
+ */
+export function rootOobi(urls: PublicUrls, tenant: string, root: string, agent: string): string {
+  return `${agentUrl(urls, "agent", tenant, agent)}/oobi/${root}`;
+}
+
+/**
  * An edge-led account's public OOBI: its root and the root's `mailbox` end role naming its CustodyAgent,
  * served by that agent at `{agent URL}/oobi/{root}/mailbox/{agent AID}`.
  */

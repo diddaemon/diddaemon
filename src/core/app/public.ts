@@ -1,7 +1,7 @@
 import { call, type Operation, scoped } from "effection";
 import type { Capability } from "../../account-profile.ts";
 import type { KramWindows } from "../../keri/kram.ts";
-import { agentOobi } from "../public-urls.ts";
+import { agentOobi, rootOobi } from "../public-urls.ts";
 import { schemaView } from "../../tenancy/schemas.ts";
 import { CallerRefused } from "../errors.ts";
 import type { RoleHealth } from "../ports/role-health.ts";
@@ -9,11 +9,23 @@ import { readView } from "../ports/unit-of-work.ts";
 import type { GatewayDatabase } from "../ports/gateway-stores.ts";
 import type { Services } from "./services.ts";
 
-/** A participant of a tenant's directory, with its root's OOBI under its own agent. */
+/**
+ * A participant of a tenant's directory, with its root's agent OOBI under its own agent, and, for
+ * a participant that issues, its root OOBI carrying every end role (`registry_oobi`), which a
+ * relying party in another tenant pins.
+ */
 export interface Participant {
   aid: string;
   name: string;
   capabilities: Capability[];
+  oobi: string;
+  registry_oobi?: string;
+}
+
+/** An issuer the tenant pinned, which its wallets learn from the directory. */
+export interface DirectoryIssuer {
+  aid: string;
+  name: string;
   oobi: string;
 }
 
@@ -21,14 +33,16 @@ export interface Participant {
 export interface Directory {
   participants: Participant[];
   schemas: ReturnType<typeof schemaView>[];
+  issuers: DirectoryIssuer[];
 }
 
 /**
  * The public directory of a tenant a wallet reads: its participants, each ready account of the
  * tenant that issues or verifies, with its display name, capabilities and root OOBI, served by
- * the account's own agent at `{agent URL}/oobi/{root}/agent/{agent AID}`, and the schemas the
- * tenant pinned with their attribute fields (dot paths of string leaves) and the tenant's data
- * OOBI serving each. Refuses an unknown tenant. Unsigned.
+ * the account's own agent at `{agent URL}/oobi/{root}/agent/{agent AID}` (and, when it issues, its
+ * root OOBI `{agent URL}/oobi/{root}` as `registry_oobi`); the schemas the tenant pinned with their
+ * attribute fields (dot paths of string leaves) and the tenant's data OOBI serving each; and the
+ * issuers the tenant pinned, by AID, name and OOBI. Refuses an unknown tenant. Unsigned.
  */
 export function* readDirectory(
   services: Pick<Services, "db" | "urls">,
@@ -40,7 +54,8 @@ export function* readDirectory(
     if (!tenant) return undefined;
     const schemas = yield* call(() => q.tenants.schemas(tenant.name));
     const participants = yield* call(() => q.directory.participants(tenant.name));
-    return { tenant, schemas, participants };
+    const issuers = yield* call(() => q.tenants.pinnedIssuers(tenant.name));
+    return { tenant, schemas, participants, issuers };
   });
   if (!found) throw new CallerRefused("unknown_tenant");
   const { urls } = services, tenant = found.tenant.name;
@@ -50,8 +65,12 @@ export function* readDirectory(
       name: entry.displayName,
       capabilities: entry.capabilities,
       oobi: agentOobi(urls, tenant, entry.aid, entry.agentAid),
+      ...(entry.capabilities.includes("issue")
+        ? { registry_oobi: rootOobi(urls, tenant, entry.aid, entry.agentAid) }
+        : {}),
     })),
     schemas: found.schemas.map((schema) => schemaView(urls.origin, tenant, schema)),
+    issuers: found.issuers.map(({ aid, name, oobi }) => ({ aid, name, oobi })),
   };
 }
 

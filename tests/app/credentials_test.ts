@@ -9,6 +9,7 @@ import type { Caller } from "../../src/core/app/authenticator.ts";
 import {
   admitCredentialWork,
   credentialOperation,
+  discoverRecipient,
   issue,
   listIssued,
   readRequest,
@@ -36,8 +37,8 @@ async function refusal(operation: () => Promise<unknown>): Promise<string> {
 }
 
 /**
- * The world with a service-led issuer and verifier, an edge-led holder whose root has a
- * CustodyAgent, and `address` pinned in `default`.
+ * The world with a service-led issuer and verifier whose root has an agent, an edge-led holder
+ * whose root has a CustodyAgent, and `address` pinned in `default`.
  */
 async function credentialWorld(name: string) {
   const fixture = await appWorld(name);
@@ -54,6 +55,7 @@ async function credentialWorld(name: string) {
     displayName: "Issuer",
     aid: issuerRoot,
   });
+  await write(sql, (s) => s.agents.register("agent", issuerAccount, newEdge().evidence.aid));
   const issuer: Caller = await signedBy(authenticator, clock, tenant, issuerEdge);
 
   const holderEdge = newEdge().evidence, holderRoot = newEdge().evidence.aid;
@@ -111,18 +113,19 @@ Deno.test({
         "schema_not_pinned",
       );
       const schema = await run(() => usableSchema(services, actor, ADDRESS));
+      // Email only discovers a recipient: the holder's root and the OOBI its CustodyAgent serves.
+      const finder = await run(() => admitCredentialWork(services, issuer, "discoverRecipient"));
       assert.equal(
         await refusal(() =>
-          run(() =>
-            issue(services, actor, {
-              schema,
-              recipient: { email: "nobody@example.test" },
-              attributes: ADDRESS_ATTRIBUTES,
-            })
-          )
+          run(() => discoverRecipient(services, finder, { email: "nobody@example.test" }))
         ),
         "no_holder",
       );
+      const found = await run(() =>
+        discoverRecipient(services, finder, { email: "holder@example.test" })
+      );
+      assert.equal(found.aid, holderRoot);
+      assert.match(found.oobi, new RegExp(`/oobi/${holderRoot}/mailbox/`));
       assert.equal(
         await refusal(() =>
           run(() =>
@@ -138,7 +141,7 @@ Deno.test({
       const issued = await run(() =>
         issue(services, actor, {
           schema,
-          recipient: { email: "holder@example.test" },
+          recipient: { oobi: new URL(found.oobi), aid: found.aid },
           attributes: ADDRESS_ATTRIBUTES,
         })
       );
@@ -194,14 +197,14 @@ Deno.test({
           run(() =>
             requestPresentation(services, asker, {
               schema,
-              holder: holderEdge.aid,
+              holder: { aid: holderEdge.aid },
               requestId: "r-1",
             })
           )
         ),
         "holder_not_root",
       );
-      const ask = { schema, holder: holderRoot, requestId: "r-1" };
+      const ask = { schema, holder: { aid: holderRoot }, requestId: "r-1" };
       const requested = await run(() => requestPresentation(services, asker, ask));
       assert.deepEqual(requested, {
         request_id: "r-1",
@@ -260,7 +263,7 @@ Deno.test({
   name: "an issuance and a revocation are refused while a rotation of the account is open",
   fn: async () => {
     const world = await credentialWorld("app_credentials_rotating");
-    const { fixture, issuer } = world;
+    const { fixture, issuer, holderRoot } = world;
     try {
       const { sql, services } = fixture.value;
       await world.authorizeIssuerEdge();
@@ -281,7 +284,7 @@ Deno.test({
           run(() =>
             issue(services, actor, {
               schema,
-              recipient: { email: "holder@example.test" },
+              recipient: { aid: holderRoot },
               attributes: ADDRESS_ATTRIBUTES,
             })
           )

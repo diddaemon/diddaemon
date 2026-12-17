@@ -34,7 +34,24 @@ export interface SignupGrant extends AccountProfile {
   readonly email: string;
 }
 
-/** What a tenant's reads see: the tenant rows, the schemas each pinned and its signup grants. */
+/** A tenant's grant to an issuer, by its root AID, to discover the tenant's holders by email. */
+export interface RecipientGrant {
+  readonly issuerAid: string;
+  readonly grantedAt: Date;
+}
+
+/** An issuer a tenant's relying parties trust: its root AID, its name and the OOBI it resolves. */
+export interface PinnedIssuer {
+  readonly aid: string;
+  readonly name: string;
+  readonly oobi: string;
+  readonly pinnedAt: Date;
+}
+
+/**
+ * What a tenant's reads see: the tenant rows, the schemas each pinned, its signup grants, its
+ * recipient grants and the issuers it pinned.
+ */
 export interface TenantReads {
   /** The tenant, or undefined for an unknown or malformed name. */
   get(name: string): Promise<Tenant | undefined>;
@@ -50,9 +67,18 @@ export interface TenantReads {
   signupGrant(tenant: string, email: string): Promise<SignupGrant | undefined>;
   /** The tenant's grants by email. */
   signupGrants(tenant: string): Promise<SignupGrant[]>;
+  /** The tenant's grant to the issuer root `issuerAid`, or undefined. */
+  recipientGrant(tenant: string, issuerAid: string): Promise<RecipientGrant | undefined>;
+  /** The tenant's recipient grants, by issuer AID. */
+  recipientGrants(tenant: string): Promise<RecipientGrant[]>;
+  /** The issuers the tenant pinned, in the order it pinned them. */
+  pinnedIssuers(tenant: string): Promise<PinnedIssuer[]>;
 }
 
-/** The tenants, their pinned schemas, their signup grants and their request counts. */
+/**
+ * The tenants, their pinned schemas, their signup and recipient grants, the issuers they pinned and
+ * their request counts.
+ */
 export interface TenantStore extends TenantReads {
   /** Make `default` exist and be bound to the operator's AID, or to none without one. */
   ensureDefault(operator?: ControllerEvidence): Promise<void>;
@@ -80,6 +106,23 @@ export interface TenantStore extends TenantReads {
   putSignupGrant(tenant: string, grant: SignupGrant): Promise<SignupGrant>;
   /** Remove the grant for `email` in `tenant`; whether there was one. */
   deleteSignupGrant(tenant: string, email: string): Promise<boolean>;
+  /**
+   * Let the issuer root `issuerAid` find the tenant's holders by email. A grant it has already is
+   * kept as it is, with the time it was first granted.
+   */
+  putRecipientGrant(tenant: string, issuerAid: string): Promise<RecipientGrant>;
+  /** Remove the tenant's grant to `issuerAid`; whether there was one. */
+  deleteRecipientGrant(tenant: string, issuerAid: string): Promise<boolean>;
+  /**
+   * Pin the issuer `aid` in the tenant under `name`, resolved from `oobi`. Pinning it again
+   * replaces its name and OOBI and keeps the time it was first pinned.
+   */
+  pinIssuer(
+    tenant: string,
+    issuer: { aid: string; name: string; oobi: string },
+  ): Promise<PinnedIssuer>;
+  /** Remove the tenant's pin of the issuer `aid`; whether there was one. */
+  unpinIssuer(tenant: string, aid: string): Promise<boolean>;
   /**
    * Add `count` to the tenant's total of `metric` for the UTC day `day` (`YYYY-MM-DD`): admitted
    * requests, or re-checks of presented bytes. The other metrics are the operations themselves.

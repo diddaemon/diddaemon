@@ -19,6 +19,35 @@ Do not open a public issue or pull request that describes a vulnerability. If yo
 vulnerability reporting, open a public issue that says only that you have a security report and want
 a private channel. Put no details in it.
 
+## Intended behavior: open receipt and fetching of supplied OOBIs
+
+Two properties of diddaemon are deliberate. KERIpy, KERIA and SignifyTS behave the same way, and
+they are part of how KERI works, not defects to be fixed here.
+
+- **The service fetches OOBIs and URLs that other parties supply.** An issuer names a recipient by
+  any OOBI, and the issuer's agent fetches it. A holder's agent fetches the schema OOBI an issuer
+  introduces in a signed `/introduce` reply; keri-ts takes such a reply from any signer whose key
+  state it can verify. A tenant's observer fetches the registrar a pinned issuer's end role names.
+  diddaemon does not filter these addresses: private, loopback and link-local addresses are fetched
+  like any other, and there is no redirect policy. What bounds the work is the existing timeouts,
+  size caps (64 KiB for a schema fetched for a tenant pin) and the growing retry pause (250 ms
+  doubling to 30 s, until the operation's deadline). No error or API answer quotes what a fetched
+  URL answered: a failure says the URL, the HTTP status or keri-ts's failure state, and a short
+  reason. Network isolation belongs at the network layer. A host that can reach addresses you do not
+  want it to reach must have its egress restricted by the network it runs on.
+- **Anyone who knows a holder's OOBI may send it messages.** A holder's agent takes introductions,
+  every IPEX message (apply, offer, agree, grant, admit, spurn) and challenge responses from any
+  controller whose key state it can verify, with no tenant, account or grant on this host
+  (`tests/kernel_stranger_test.ts`). It stores them for the holder's edge. diddaemon does not limit
+  or filter senders. KRAM's timeliness and replay checks and the existing request bounds apply. An
+  unsolicited Grant costs the holder's side this much: the CustodyAgent verifies the sender's key
+  state and keeps it, ingests the Grant and keeps it, and stores one copy in the root's mailbox,
+  which the browser downloads on its next poll; nothing is pruned (section 5 below). A Grant whose
+  schema the holder's agent has not resolved waits in keri-ts's missing-schema escrow until the
+  exchange's KRAM deadline, and while it waits the browser asks its own agent for that schema each
+  time it lists offers. A sender that first introduces its schema OOBI makes the CustodyAgent fetch
+  it, and its Grant then shows as an offer. Nothing is admitted without the holder's consent.
+
 ## Known weaknesses
 
 ### 1. The edge secret and the wallet seed are kept unencrypted in the browser
@@ -155,6 +184,18 @@ These are documented in [docs/integration.md](docs/integration.md).
   loopback. Never set it on a deployed host.
 - **Nothing is pruned.** The agent keeps every exchange and stored message, and a fresh device
   re-reads the root's mailbox from its start.
+- **A pinned issuer decides where the observer connects.** A tenant's observer pulls the https
+  location that the registrar named by a pinned issuer's `registrar` end role signed. A manager who
+  pins an issuer, and that issuer, choose a URL the registry role then fetches and posts its KEL to.
+  This is the intended behavior described above: restrict the host's egress at the network layer.
+- **Introductions are bounded for all callers together.** A registrar takes 60 introductions a
+  minute and holds 1000 introduced observers. A stranger who spends the minute delays other
+  observers' introductions (and so their first pulls) by a minute at a time; one who introduces 1000
+  AIDs makes the registrar forget observers it already took, which introduce themselves again when
+  their pulls go stale. Registry evidence stays public either way.
+- **Discovery by email can be counted against.** An issuer granted by a tenant may try 60 emails a
+  minute there (`POST /v1/issuer/recipients/discover`), and learns which ones hold an account and
+  their OOBIs. The grant guards only this discovery: issuing to an OOBI needs none.
 
 ## Supported versions
 

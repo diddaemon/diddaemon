@@ -2,6 +2,7 @@ import React, { type FormEvent, useState } from "react";
 import { call } from "effection";
 import {
   type Directory,
+  discoverRecipient,
   type IssuedCredential,
   issueCredential,
   listIssued,
@@ -36,7 +37,13 @@ export function IssuerConsole(
     event.preventDefault();
     const attributes = nest(Object.fromEntries(fields.map((f) => [f, values[f] ?? ""])));
     start(function* () {
-      yield* call(() => issueCredential(session, { schema, recipient, attributes }));
+      // An email is only a way to find the holder's OOBI; the credential goes to the OOBI.
+      const to = recipient.includes("@")
+        ? { oobi: (yield* call(() => discoverRecipient(session, { email: recipient }))).oobi }
+        : /^https?:\/\//.test(recipient)
+        ? { oobi: recipient }
+        : { aid: recipient };
+      yield* call(() => issueCredential(session, { schema, recipient: to, attributes }));
       setValues({});
       setRecipient("");
       issued.refresh();
@@ -52,7 +59,7 @@ export function IssuerConsole(
         <select id="issue-schema" value={schema} onChange={(e) => setSchema(e.target.value)}>
           {directory.schemas.map((s) => <option key={s.said} value={s.said}>{s.title}</option>)}
         </select>
-        <label htmlFor="issue-recipient">Recipient email or account identifier</label>
+        <label htmlFor="issue-recipient">Recipient email, OOBI or identifier</label>
         <input
           id="issue-recipient"
           value={recipient}

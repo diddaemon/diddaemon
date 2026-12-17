@@ -1,6 +1,8 @@
 import type { Schemer } from "keri-ts/runtime";
 import type {
   CountedMetric,
+  PinnedIssuer,
+  RecipientGrant,
   SignupGrant,
   Tenant,
   TenantPatch,
@@ -138,6 +140,62 @@ export class MemoryTenantStore implements TenantStore {
     return Promise.resolve(this.state.grants.delete(key(tenant, email)));
   }
 
+  recipientGrant(tenant: string, issuerAid: string): Promise<RecipientGrant | undefined> {
+    const found = this.state.recipientGrants.get(key(tenant, issuerAid));
+    return Promise.resolve(found && recipientGrantOf(found));
+  }
+
+  recipientGrants(tenant: string): Promise<RecipientGrant[]> {
+    const grants = [...this.state.recipientGrants.values()].filter((g) => g.tenant === tenant);
+    grants.sort((a, b) => a.issuerAid < b.issuerAid ? -1 : 1);
+    return Promise.resolve(grants.map(recipientGrantOf));
+  }
+
+  putRecipientGrant(tenant: string, issuerAid: string): Promise<RecipientGrant> {
+    if (!this.state.tenants.has(tenant)) {
+      return Promise.reject(new Error(`No tenant ${tenant} for a recipient grant`));
+    }
+    const at = key(tenant, issuerAid);
+    const grant = this.state.recipientGrants.get(at) ??
+      { tenant, issuerAid, grantedAt: new Date() };
+    this.state.recipientGrants.set(at, grant);
+    return Promise.resolve(recipientGrantOf(grant));
+  }
+
+  deleteRecipientGrant(tenant: string, issuerAid: string): Promise<boolean> {
+    return Promise.resolve(this.state.recipientGrants.delete(key(tenant, issuerAid)));
+  }
+
+  pinnedIssuers(tenant: string): Promise<PinnedIssuer[]> {
+    const pinned = this.state.pinnedIssuers.filter((p) => p.tenant === tenant);
+    return Promise.resolve(pinned.map(pinnedIssuerOf));
+  }
+
+  pinIssuer(
+    tenant: string,
+    issuer: { aid: string; name: string; oobi: string },
+  ): Promise<PinnedIssuer> {
+    if (!this.state.tenants.has(tenant)) {
+      return Promise.reject(new Error(`No tenant ${tenant} for a pinned issuer`));
+    }
+    const at = this.state.pinnedIssuers.findIndex((p) =>
+      p.tenant === tenant && p.aid === issuer.aid
+    );
+    const pinnedAt = at < 0 ? new Date() : this.state.pinnedIssuers[at].pinnedAt;
+    const pinned = { tenant, ...issuer, pinnedAt };
+    if (at < 0) this.state.pinnedIssuers.push(pinned);
+    else this.state.pinnedIssuers[at] = pinned;
+    return Promise.resolve(pinnedIssuerOf(pinned));
+  }
+
+  unpinIssuer(tenant: string, aid: string): Promise<boolean> {
+    const before = this.state.pinnedIssuers.length;
+    this.state.pinnedIssuers = this.state.pinnedIssuers.filter((p) =>
+      p.tenant !== tenant || p.aid !== aid
+    );
+    return Promise.resolve(this.state.pinnedIssuers.length < before);
+  }
+
   addUsage(tenant: string, day: string, metric: CountedMetric, count: number): Promise<void> {
     const at = key(tenant, day, metric);
     this.state.usage.set(at, (this.state.usage.get(at) ?? 0) + count);
@@ -156,5 +214,18 @@ function grantOf(grant: SignupGrant): SignupGrant {
     capabilities: [...grant.capabilities],
     schemas: grant.schemas && [...grant.schemas],
     displayName: grant.displayName,
+  };
+}
+
+function recipientGrantOf(grant: RecipientGrant): RecipientGrant {
+  return { issuerAid: grant.issuerAid, grantedAt: new Date(grant.grantedAt) };
+}
+
+function pinnedIssuerOf(pinned: PinnedIssuer): PinnedIssuer {
+  return {
+    aid: pinned.aid,
+    name: pinned.name,
+    oobi: pinned.oobi,
+    pinnedAt: new Date(pinned.pinnedAt),
   };
 }

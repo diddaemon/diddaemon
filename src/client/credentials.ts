@@ -15,6 +15,7 @@ import {
   apiCall,
   OperationFailedError,
   reconcile,
+  resolveSchemas,
   type Session,
 } from "./session.ts";
 
@@ -31,9 +32,21 @@ export interface Participant {
    * `{agent URL}/{agent AID}/oobi/{root}/agent/{agent AID}`.
    */
   oobi: string;
+  /**
+   * A participant that issues: its root's OOBI carrying every end role it published,
+   * `{agent URL}/{agent AID}/oobi/{root}`, which a relying party of another tenant pins.
+   */
+  registry_oobi?: string;
 }
 
-/** A credential schema the tenant pinned, which its issuers issue and request. */
+/** An issuer the tenant pinned: its root AID, name and the OOBI it is resolved from. */
+export interface PinnedIssuer {
+  aid: string;
+  name: string;
+  oobi: string;
+}
+
+/** A credential schema the tenant pinned: one its issuers issue and its verifiers request. */
 export interface CredentialSchema {
   said: string;
   name: string;
@@ -47,6 +60,8 @@ export interface CredentialSchema {
 export interface Directory {
   participants: Participant[];
   schemas: CredentialSchema[];
+  /** The issuers outside the tenant's participants that it trusts. */
+  issuers: PinnedIssuer[];
 }
 
 /** What a credential discloses, for display. */
@@ -101,7 +116,7 @@ export interface PresentationRequest {
   deadline: string | null;
 }
 
-/** The public directory of a tenant: its participants and the schemas it pinned. */
+/** The public directory of a tenant: its participants, the schemas and the issuers it pinned. */
 export async function readDirectory(apiBase: string, tenant: string): Promise<Directory> {
   const response = await fetch(new URL(`/v1/tenants/${tenant}/directory`, apiBase));
   if (!response.ok) throw new Error("The tenant's directory is unavailable");
@@ -115,18 +130,25 @@ function accountGroup(session: Session): Hab {
   return hab;
 }
 
+/** The locations of the agents the account root names its `mailbox`, as the wallet accepted them. */
+function mailboxUrls(group: Hab): string[] {
+  return Object.values(group.endsFor(group.pre).mailbox ?? {}).flatMap((urls) => {
+    const url = urls.https ?? urls.http;
+    return url ? [url] : [];
+  });
+}
+
 /**
- * Resolve the OOBI of each participant whose key state this wallet lacks, and of each schema it
- * has not pinned, through the wallet's OOBI resolver (which goes through the account's agent), so
- * their Grants and Applies are accepted.
+ * Resolve the OOBI of each participant and pinned issuer whose key state this wallet lacks,
+ * through the wallet's OOBI resolver (which goes through the account's agent), so their Grants and
+ * Applies are accepted. No schema is taken from the directory: the wallet resolves the schema of
+ * a Grant from the account's agent ({@link resolveSchemas}).
  */
 async function learnDirectory(session: Session): Promise<void> {
   const { hby, oobis } = session.wallet;
   const directory = await readDirectory(session.apiBase, session.tenant);
-  const pending = [
-    ...directory.participants.flatMap((p) => hby.db.getKever(p.aid) ? [] : [[p.name, p.oobi]]),
-    ...directory.schemas.flatMap((s) => hby.db.schema.get(s.said) ? [] : [[s.name, s.oobi]]),
-  ];
+  const pending = [...directory.participants, ...directory.issuers ?? []]
+    .flatMap((p) => hby.db.getKever(p.aid) ? [] : [[p.name, p.oobi]]);
   for (const [name, oobi] of pending) {
     const resolved = await oobis.resolve(oobi);
     if (resolved.outcome !== "resolved") throw new Error(`The OOBI of ${name} ${resolved.outcome}`);
@@ -197,6 +219,13 @@ function disclosed(node: SerderACDC): Disclosed {
 export async function listOffers(session: Session): Promise<Offer[]> {
   const group = accountGroup(session);
   await learnDirectory(session);
+  // A Grant whose schema the wallet lacks waits in keri-ts's missing-schema escrow until the
+  // schema is resolved from the account's agent; one that does not resolve stays unlisted.
+  for (const agentUrl of mailboxUrls(group)) {
+    for (const { url, reason } of await resolveSchemas(session, agentUrl)) {
+      console.error(`The schema OOBI ${url} did not resolve: ${reason}`);
+    }
+  }
   return session.wallet.credentials.pending(group.pre).filter((pending) => open(pending.deadline))
     .map((pending) => ({
       grant: pending.grant,
@@ -430,11 +459,37 @@ export interface IssuedCredential extends Omit<CredentialOperation, "state"> {
   issued_at: string;
 }
 
+/**
+ * Who a credential goes to, or a presentation is asked of: a holder root by any OOBI of it, from
+ * any host, or by an AID the account's agent already resolved or this host serves. No tenant or
+ * grant is involved; {@link discoverRecipient} finds the OOBI of a holder by email.
+ */
+export type Recipient = { oobi: string } | { aid: string };
+
+/** A holder found by email: its root AID and the OOBI of that root. */
+export interface DiscoveredRecipient {
+  aid: string;
+  oobi: string;
+}
+
+/**
+ * Find the root and OOBI of the holder with `email`, in the issuer's own tenant or in `tenant`,
+ * which must have granted the issuer's root (its manager's recipient grant). Without the grant the
+ * answer is the one an unknown email gets: 404 `no_holder`. Issuing to the OOBI needs no grant.
+ */
+export function discoverRecipient(
+  session: Session,
+  by: { email: string; tenant?: string },
+): Promise<DiscoveredRecipient> {
+  return apiCall(session, "/v1/issuer/recipients/discover", by);
+}
+
 export interface IssueInput {
   schema: string;
-  /** The holder's email, root AID or edge AID. */
-  recipient: string;
+  recipient: Recipient;
   attributes: Record<string, unknown>;
+  /** The caller's UUID: the same id again answers the same issuance. */
+  operationId?: string;
 }
 
 export interface PresentationResult {
@@ -477,7 +532,11 @@ export interface VerifyResult {
 }
 
 export function issueCredential(session: Session, input: IssueInput): Promise<CredentialOperation> {
-  return apiCall(session, "/v1/issuer/credentials", input);
+  const { operationId, ...rest } = input;
+  return apiCall(session, "/v1/issuer/credentials", {
+    ...rest,
+    ...(operationId ? { operation_id: operationId } : {}),
+  });
 }
 
 /** Poll every `everyMs` until `settled` holds; rejects when `timeoutMs` passes. */
@@ -554,8 +613,8 @@ export async function listIssued(session: Session): Promise<IssuedCredential[]> 
 
 export interface RequestInput {
   schema: string;
-  /** The holder's root AID. */
-  holder: string;
+  /** The holder root: its AID, or as a {@link Recipient}. */
+  holder: string | Recipient;
   /** The verifier's own id for the request, up to 128 URL-safe characters. */
   requestId: string;
 }

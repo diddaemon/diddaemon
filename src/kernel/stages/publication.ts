@@ -89,7 +89,7 @@ function* sendPublication(net: Net, work: Work, regid: string): Operation<Publis
   }
   if (status === 422) return { kind: "refused", reason: refusal(text) };
   if (status !== 200) {
-    return { kind: "waiting", reason: `The registrar answered ${status}: ${text.slice(0, 200)}` };
+    return { kind: "waiting", reason: `The registrar answered HTTP ${status}` };
   }
   const answer = parsedAnswer(text);
   if (answer && acceptsHead(answer, regid, head)) return { kind: "accepted" };
@@ -108,5 +108,5 @@ function parsedAnswer(text: string): PublicationAnswer | undefined {
 /** The registrar's reasons for a refusal (422), from its answer's `rejected`. */
 function refusal(text: string): string {
   const rejected = parsedAnswer(text)?.rejected;
-  return rejected ? JSON.stringify(rejected) : text.slice(0, 200);
+  return rejected ? JSON.stringify(rejected).slice(0, 200) : "The registrar refused it: HTTP 422";
 }

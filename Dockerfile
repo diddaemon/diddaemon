@@ -13,13 +13,19 @@ RUN npm ci --ignore-scripts && npm run build:web
 # The lockfile supplies the exact published protocol dependency graph.
 RUN deno cache src/runtime/main.ts src/runtime/worker.ts src/roles/process.ts
 
+# Format, lint, types and layering: everything that needs no database.
 FROM dependencies AS check
-ARG DIDDAEMON_TEST_DATABASE_URL
-ENV DIDDAEMON_TEST_DATABASE_URL=$DIDDAEMON_TEST_DATABASE_URL
 RUN deno task fmt:check && deno task lint && deno task check && deno task boundaries
 RUN node ops/check-landing.mjs
 RUN deno lint --no-config web/src tests/browser playwright.config.ts
-RUN deno task test:all
+
+# One share of the test suite; CI builds every share at the same time.
+FROM dependencies AS tests
+ARG DIDDAEMON_TEST_DATABASE_URL
+ARG TEST_SHARE=1
+ARG TEST_SHARES=1
+ENV DIDDAEMON_TEST_DATABASE_URL=$DIDDAEMON_TEST_DATABASE_URL
+RUN bash ops/test-shard.sh "$TEST_SHARE" "$TEST_SHARES"
 
 FROM tooling AS runtime
 ARG DIDDAEMON_REVISION

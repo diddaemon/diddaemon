@@ -1,3 +1,8 @@
+# Check every pull request and every push to main.
+#
+#   check   static checks, then the runtime image against a real database
+#   tests   the whole test suite, dealt out over four jobs (ops/test-shard.sh)
+
 name: Check
 
 on:
@@ -16,8 +21,9 @@ jobs:
   check:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+
     services:
-      postgres:
+      postgres: &postgres
         image: postgres:17-bookworm@sha256:051f7b7b3abdd564d5d1bd1e8c4b9c1b6e77087d1dd22020ede611c096a272e0
         env:
           POSTGRES_DB: diddaemon_test
@@ -27,6 +33,7 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U diddaemon_test -d diddaemon_test"
           --health-interval 5s --health-timeout 3s --health-retries 20
+
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,14 +46,12 @@ jobs:
         with:
           driver-opts: network=host
 
-      - name: Build and test once with reusable layers
+      - name: Check format, lint, types and layering
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           target: check
           push: false
-          network: host
-          build-args: DIDDAEMON_TEST_DATABASE_URL=postgres://diddaemon_test:local-ci-only@127.0.0.1:5432/diddaemon_test
           cache-from: type=gha,scope=diddaemon-check
           cache-to: type=gha,mode=max,scope=diddaemon-check
 
@@ -69,3 +74,39 @@ jobs:
         env:
           DIDDAEMON_TEST_DATABASE_URL: postgres://diddaemon_test:local-ci-only@127.0.0.1:5432/runtime_test
         run: bash ops/test-runtime.sh diddaemon:ci
+
+  tests:
+    name: tests ${{ matrix.share }} of 4
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    # A failing share does not hide what the others find.
+    strategy:
+      fail-fast: false
+      matrix:
+        share: [1, 2, 3, 4]
+
+    services:
+      postgres: *postgres
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: network=host
+
+      - name: Run this share of the tests
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: tests
+          push: false
+          network: host
+          build-args: |
+            DIDDAEMON_TEST_DATABASE_URL=postgres://diddaemon_test:local-ci-only@127.0.0.1:5432/diddaemon_test
+            TEST_SHARE=${{ matrix.share }}
+            TEST_SHARES=4
+          cache-from: type=gha,scope=diddaemon-check

@@ -90,10 +90,16 @@ export function* sendPending(services: ReportServices): Operation<number> {
         if (report.terminal || answer === "ended") {
           yield* call(() => s.reports.acknowledge(subject, seq));
         }
-        // The gateway says the operation is over: the role drops its work with the report.
+        // The gateway says the operation is over: the role drops its work with the report. An
+        // enrollment it ended before this role finished has failed, and its agent is abandoned;
+        // one this role finished stays, though the other role's report ended it first.
         if (answer === "ended") {
           const item = yield* call(() => s.inbox.get(subject));
-          if (item?.kind === "enroll") yield* call(() => s.agents.abandon(item.account));
+          const body = report.body as { type?: unknown; status?: unknown };
+          const finished = report.terminal && body.type === "outcome" && body.status === "done";
+          if (item?.kind === "enroll" && !finished) {
+            yield* call(() => s.agents.abandon(item.account));
+          }
           yield* call(() => s.inbox.end(subject, clock.now()));
         }
       }

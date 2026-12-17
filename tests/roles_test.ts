@@ -15,15 +15,9 @@ import { useTempDirectory } from "./fixtures/directory.ts";
 import { InProcessGatewayReads } from "../src/adapters/in-process/gateway-reads.ts";
 import { MemoryDatabase, MemoryRoleDatabase } from "./support/memory/database.ts";
 import { emptyState } from "./support/memory/state.ts";
+import { freePort } from "./helpers/ports.ts";
 
 const cesr = { "content-type": "application/cesr" };
-
-function freePort(): number {
-  const listener = Deno.listen({ hostname: "127.0.0.1", port: 0 });
-  const { port } = listener.addr as Deno.NetAddr;
-  listener.close();
-  return port;
-}
 
 /** Open the two roles on ephemeral ports with the main app forwarding to them. */
 function* openWorld(

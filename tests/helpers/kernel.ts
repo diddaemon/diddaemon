@@ -85,17 +85,11 @@ import { initializeTestSchema } from "../fixtures/schema.ts";
 import type { AccountLead } from "../../src/account-profile.ts";
 import type { Custody, ServiceAgent, ServiceAgentState } from "../../src/agency/agent.ts";
 import { RoleIntake } from "../../src/core/app/role-intake.ts";
+import { freePort } from "./ports.ts";
 
 /** The service-led emails of tenant `default`, by signup grant; each issues and verifies. */
 export const SERVICE_ACCOUNT = "service@example.test";
 export const SERVICE_ACCOUNT_B = "service-b@example.test";
-
-function freePort(): number {
-  const listener = Deno.listen({ hostname: "127.0.0.1", port: 0 });
-  const { port } = listener.addr as Deno.NetAddr;
-  listener.close();
-  return port;
-}
 
 export function* until(condition: () => boolean, what: string, ms = 60_000): Operation<void> {
   for (const start = Date.now(); !condition();) {

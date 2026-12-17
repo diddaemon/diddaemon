@@ -43,6 +43,7 @@ import { emptyState } from "./support/memory/state.ts";
 import { GatewayPins } from "../src/core/app/gateway-pins.ts";
 import { RolePins } from "../src/core/app/role-pins.ts";
 import { type AccountRef, RoleIntake } from "../src/core/app/role-intake.ts";
+import { freePort } from "./helpers/ports.ts";
 
 const START = Date.parse("2030-01-01T00:00:00.000Z");
 
@@ -54,13 +55,6 @@ function manualClock(): Clock & { advance(seconds: number): void; at(seconds: nu
     advance: (seconds) => void (now += seconds * 1000),
     at: (seconds) => ({ now: () => new Date(now + seconds * 1000) }),
   };
-}
-
-function freePort(): number {
-  const listener = Deno.listen({ hostname: "127.0.0.1", port: 0 });
-  const { port } = listener.addr as Deno.NetAddr;
-  listener.close();
-  return port;
 }
 
 /** A service identity of its own, answering at a free port that only its OOBI handler serves. */

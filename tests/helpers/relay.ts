@@ -68,8 +68,8 @@ import {
 export type Reply = { status: number; body: any };
 type ServiceAccount = ReturnType<typeof enroll> extends Operation<infer O> ? O : never;
 
-const HOLDER = "holder@example.test";
-const ATTRIBUTES = {
+export const HOLDER = "holder@example.test";
+export const ATTRIBUTES = {
   name: "Alex Holder",
   mailingAddress: {
     streetAddress: "123 Main St",
@@ -240,10 +240,11 @@ export function* learnDirectory(
   world: World,
   device: Device,
   serviceAccount: string,
+  tenant = "default",
 ): Operation<string> {
   const { hby, runtime } = device.role;
   const directory = yield* call(() =>
-    fetch(`${world.origin}/v1/tenants/default/directory`).then((r) => r.json())
+    fetch(`${world.origin}/v1/tenants/${tenant}/directory`).then((r) => r.json())
   );
   for (const { said, oobi } of directory.schemas) {
     const resolved = yield* resolveOobi({ oobiery: runtime.oobiery, db: hby.db }, oobi);
@@ -264,7 +265,19 @@ export function* learnDirectory(
  * reconstitution reads: the disclosure, the issuer's registry state and the registry root the
  * edge's replicator sealed to it.
  */
-export function* receiveCredential(world: World, serviceAccount: ServiceAccount) {
+export function* receiveCredential(
+  world: World,
+  serviceAccount: ServiceAccount,
+  {
+    tenant = "default",
+    issue,
+  }: {
+    /** The issuer's tenant; the holder's is always `default`. */
+    tenant?: string;
+    /** Open the issuance and return its operation id; by default as the issuer route writes it. */
+    issue?: (group: string) => Operation<string>;
+  } = {},
+) {
   const { device, relay, deps, operationId } = yield* openRelayEdge(world);
   try {
     const { hby, runtime } = device.role;
@@ -285,7 +298,7 @@ export function* receiveCredential(world: World, serviceAccount: ServiceAccount)
     yield* proposeGroupMailbox(hby, runtime.protocol, runtime.postman, groupHab, relay.aid);
     assert.equal((yield* completeGroupMailbox(deps, groupHab, relay.aid)).state, "authorized");
 
-    const serviceOobi = yield* learnDirectory(world, device, serviceAccount.group);
+    const serviceOobi = yield* learnDirectory(world, device, serviceAccount.group, tenant);
     // Issue, as `POST /v1/issuer/credentials` writes it, to the root at its agent.
     const holderOobi =
       `${world.origin}/keri/custody/default/${relay.aid}/oobi/${group}/mailbox/${relay.aid}`;
@@ -293,7 +306,7 @@ export function* receiveCredential(world: World, serviceAccount: ServiceAccount)
       aid: relay.aid,
       oobi: `${world.origin}/keri/custody/default/${relay.aid}/oobi/${relay.aid}/controller`,
     };
-    const issueId = yield* openIssuance(world, serviceAccount, {
+    const issueId = issue ? yield* issue(group) : yield* openIssuance(world, serviceAccount, {
       holder: group,
       oobi: holderOobi,
       agent: holderAgent,
@@ -347,7 +360,7 @@ export function* receiveCredential(world: World, serviceAccount: ServiceAccount)
     );
     const issuerHead = yield* withAgent(world, serviceAccount.account, function* (agent) {
       return agent.runtime.acdc!.store.headEvent(registry)!.said;
-    });
+    }, tenant);
     yield* scoped(function* () {
       const custody = yield* world.custody.agentForTest(account);
       yield* until(() => custody.runtime.exc.complete(admit.said), "the custodian's Admit");

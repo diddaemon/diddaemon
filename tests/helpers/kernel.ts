@@ -627,9 +627,11 @@ export function withAgent<T>(
   world: World,
   account: string,
   body: (agent: ServiceAgent) => Operation<T>,
+  tenant = "default",
 ): Operation<T> {
   return scoped(function* () {
-    return yield* body(yield* world.agent.agentForTest(account));
+    const agency = yield* world.agentTenancy.agency(tenant);
+    return yield* body(yield* agency.agentForTest(account));
   });
 }
 

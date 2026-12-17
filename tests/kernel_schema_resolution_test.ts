@@ -18,6 +18,7 @@ import {
 import { ATTRIBUTES, poll } from "./helpers/relay.ts";
 import { ADDRESS, address } from "./helpers/schemas.ts";
 import { useShiftedTime } from "./fixtures/time.ts";
+import { freePort } from "./helpers/ports.ts";
 
 const options = { sanitizeOps: false, sanitizeResources: false };
 
@@ -36,12 +37,7 @@ function tamperedServer(): { url: string; close(): Promise<void> } {
 }
 
 /** A URL on a port nothing listens on. */
-function closedUrl(): string {
-  const listener = Deno.listen({ hostname: "127.0.0.1", port: 0 });
-  const { port } = listener.addr as Deno.NetAddr;
-  listener.close();
-  return `http://127.0.0.1:${port}/oobi/${ADDRESS}`;
-}
+const closedUrl = () => `http://127.0.0.1:${freePort()}/oobi/${ADDRESS}`;
 
 Deno.test({
   ...options,

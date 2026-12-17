@@ -15,6 +15,7 @@ import { createWalletBaser } from "@keri-ts/wallet/lmdb";
 import { enroll, openWorld, prepareHolder, readPairing, untilAsync } from "./helpers/kernel.ts";
 import { ATTRIBUTES, poll, present, receiveCredential } from "./helpers/relay.ts";
 import { ADDRESS } from "./helpers/schemas.ts";
+import { freePort } from "./helpers/ports.ts";
 
 const options = { sanitizeOps: false, sanitizeResources: false };
 
@@ -31,14 +32,6 @@ function* stranger(): Operation<string> {
   } finally {
     yield* hby.close(true);
   }
-}
-
-/** A port nothing listens on. */
-function closedPort(): number {
-  const listener = Deno.listen({ hostname: "127.0.0.1", port: 0 });
-  const { port } = listener.addr as Deno.NetAddr;
-  listener.close();
-  return port;
 }
 
 /** A server that answers every path with what `oobi` answers: another identifier's key state. */
@@ -82,7 +75,7 @@ Deno.test({
           60_000,
         );
       try {
-        const unreachable = `http://127.0.0.1:${closedPort()}/oobi/${absent}/controller`;
+        const unreachable = `http://127.0.0.1:${freePort()}/oobi/${absent}/controller`;
         const mismatched = `${relaying.origin}/oobi/${absent}/controller`;
         const [down, other, bare] = [
           yield* issue({ oobi: unreachable }),

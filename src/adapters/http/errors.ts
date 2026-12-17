@@ -68,6 +68,7 @@ const STATUS: Record<CoreErrorCode, number> = {
   schema_not_pinned: BAD_REQUEST,
   schema_not_granted: FORBIDDEN,
   no_holder: NOT_FOUND,
+  holder_schema_not_pinned: CONFLICT,
   holder_not_root: BAD_REQUEST,
   invalid_credential: BAD_REQUEST,
   not_issued: CONFLICT,

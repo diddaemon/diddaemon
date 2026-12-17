@@ -28,7 +28,9 @@ const REVOKE_POLL_MS = 1000;
  * Who a credential goes to: an account of the issuer's own tenant by its email, or by its root or
  * edge AID; or an account of another tenant by its email, which that tenant's manager must have
  * granted the issuer's root AID (a recipient grant). Without the grant, the answer is the one an
- * unknown email gets: `DiddaemonError` 404 `no_holder`.
+ * unknown email gets: `DiddaemonError` 404 `no_holder`. The recipient's tenant must have pinned the
+ * credential's schema too, else `DiddaemonError` 409 `holder_schema_not_pinned` and nothing is
+ * issued.
  */
 export type Recipient = { email: string } | { aid: string } | { tenant: string; email: string };
 

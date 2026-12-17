@@ -1003,6 +1003,16 @@ Deno.test({
               g.issuer_aid === signers[ISSUER].root
             ),
           );
+          // Granted, but rival has not pinned the address schema: its wallets do not take it.
+          const unpinned = await issueTo(holder);
+          assert.equal(unpinned.status, 409, JSON.stringify(unpinned.body));
+          assert.equal(unpinned.body.code, "holder_schema_not_pinned");
+          // Once rival's manager pins it, the issuance is taken.
+          const pinned = await send("rival", "POST", "/v1/tenants/rival/schemas", {
+            name: "address",
+            schema: address.sed,
+          });
+          assert.equal(pinned.status, 201, JSON.stringify(pinned.body));
           const issued = await issueTo(holder);
           assert.equal(issued.status, 202, JSON.stringify(issued.body));
           // Another issuer of acme was not granted.

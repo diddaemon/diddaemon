@@ -33,7 +33,7 @@ import {
 import { ATTRIBUTES, HOLDER, poll, present, receiveCredential } from "./helpers/relay.ts";
 import { writing } from "./helpers/unit-of-work.ts";
 import { putSignupGrant } from "../src/tenancy/signup-grants.ts";
-import { ADDRESS, address } from "./helpers/schemas.ts";
+import { ADDRESS, address, membership } from "./helpers/schemas.ts";
 import { kel } from "../src/kernel/keri.ts";
 import { observationRequest } from "../src/keri/observation.ts";
 import { concatBytes } from "cesr";
@@ -244,6 +244,56 @@ Deno.test({
         yield* issuer.device.close();
         yield* verifier.device.close();
         if (second) yield* second.device.close();
+      }
+    });
+  },
+});
+
+Deno.test({
+  ...options,
+  name: "an issuance of a schema the holder's tenant has not pinned is refused at submission, " +
+    "and an issuer without the tenant's grant learns nothing of it",
+  fn: async () => {
+    await run(function* () {
+      const world = yield* openWorld();
+      yield* openState(world);
+      // `state` pins the membership schema; `default`, the holder's tenant, does not.
+      yield* writing(world.sql, (s) => s.tenants.pin("state", "membership", membership));
+      const issuer = yield* enroll(world, "service", ISSUER, "state");
+      const holder = yield* enroll(world, "edge");
+      try {
+        const issueMembership = () =>
+          issuer.device.request("/v1/issuer/credentials", {
+            schema: membership.said,
+            recipient: { tenant: "default", email: HOLDER },
+            attributes: { memberName: "Alex" },
+          });
+        const issues = async () =>
+          (await world.sql`SELECT count(*)::int AS n FROM operations
+            WHERE kind='issue' AND account_id=${issuer.account}`)[0].n as number;
+
+        // Without the grant: the same `no_holder` as an email no one holds.
+        const ungranted = yield* issueMembership();
+        assert.equal(ungranted.status, 404, JSON.stringify(ungranted.body));
+        assert.equal(ungranted.body.code, "no_holder");
+
+        yield* writing(world.sql, (s) => s.tenants.putRecipientGrant("default", issuer.group));
+        const refused = yield* issueMembership();
+        assert.equal(refused.status, 409, JSON.stringify(refused.body));
+        assert.equal(refused.body.code, "holder_schema_not_pinned");
+        assert.equal(
+          refused.body.message,
+          "The recipient's tenant has not pinned this schema, so its wallets do not take it.",
+        );
+        assert.equal(yield* call(issues), 0, "no issuance was opened");
+
+        // Once the holder's tenant pins it, the same issuance is taken.
+        yield* writing(world.sql, (s) => s.tenants.pin("default", "membership", membership));
+        const taken = yield* issueMembership();
+        assert.equal(taken.status, 202, JSON.stringify(taken.body));
+      } finally {
+        yield* holder.device.close();
+        yield* issuer.device.close();
       }
     });
   },

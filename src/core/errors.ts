@@ -69,6 +69,7 @@ export type CredentialCode =
   | "schema_not_pinned"
   | "schema_not_granted"
   | "no_holder"
+  | "holder_schema_not_pinned"
   | "holder_not_root"
   | "invalid_credential"
   | "not_issued"
@@ -266,6 +267,8 @@ const CREDENTIAL_MESSAGES: Record<CredentialCode, string> = {
   schema_not_pinned: "Use a schema this tenant pinned.",
   schema_not_granted: "This account may not use this schema.",
   no_holder: "No ready holder account matches the recipient.",
+  holder_schema_not_pinned:
+    "The recipient's tenant has not pinned this schema, so its wallets do not take it.",
   holder_not_root: "Name the holder by its root AID.",
   invalid_credential: "The credential does not match its schema.",
   not_issued: "Only an issued credential can be revoked.",

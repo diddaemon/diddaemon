@@ -50,10 +50,15 @@ export function* openService(
 
 /**
  * A CustodyAgent's opening: the custodian and the account seed at creation, the tenant's schemas
- * pinned (they resolve at the edge's own relay, and nothing the custodian holds escrows on one, so a
- * schema pinned later needs no pinning here), and the Exchanger's edge routes registered: an
- * Exchanger without a handler for a route accepts nothing on it. Registering those handlers with
- * keri-ts predates the storage-layer refactor and is left as it is.
+ * pinned, and the Exchanger's edge routes registered: an Exchanger without a handler for a route
+ * accepts nothing on it. Registering those handlers with keri-ts predates the storage-layer
+ * refactor and is left as it is.
+ *
+ * The custodian verifies each Grant to the root against its schema, so it holds only its own
+ * tenant's: a Grant of a schema the tenant has not pinned escrows here until its exchange expires.
+ * The gateway refuses such an issuance at submission (`holder_schema_not_pinned`), and nothing pins
+ * another tenant's schema here. A schema the tenant pins while this agent is open is pinned at its
+ * next opening.
  */
 export function* openCustody(core: AgentCore, creating: boolean): Operation<Opening<Custody>> {
   if (creating) {

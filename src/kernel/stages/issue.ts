@@ -2,6 +2,7 @@ import { type Hab, Schemer } from "keri-ts/runtime";
 import type { Operation } from "effection";
 import {
   beginOobi,
+  groupSigningMembers,
   issuanceStatus,
   localGroupMember,
   oobiStatus,
@@ -15,7 +16,7 @@ import {
   type IssuePayload,
   PermanentError,
 } from "../operations.ts";
-import { deliver, introduction } from "../keri.ts";
+import { deliver, introduction, keyState } from "../keri.ts";
 import {
   credentialOf,
   exchange,
@@ -222,8 +223,8 @@ export function* holderGrant(net: Net, work: Work): Operation<Step> {
 }
 
 /**
- * Meet the holder, introduce the schema's data OOBI to the agent that takes its messages, then
- * propose the Grant; `wait` while the holder is not yet learned.
+ * Meet the holder, introduce the schema's data OOBI to the agent that takes its messages and to
+ * the root's other members, then propose the Grant; `wait` while the holder is not yet learned.
  *
  * The introduction is the `/introduce` reply KERI introduces any OOBI with, signed by the account
  * agent's endpoint, whose key state the account's introduction just delivered: `schema_oobi`, the
@@ -233,6 +234,12 @@ export function* holderGrant(net: Net, work: Work): Operation<Step> {
  * its schema waits in the holder's missing-schema escrow until the holder resolves it. keri-ts on
  * the holder's side pins the bytes only if they are the SAID's; a schema it never resolves leaves
  * the Grant unanswered, and keri-ts ends the issuance at the Grant's exchange deadline.
+ *
+ * The root's other members (its edge and its custodian) each verify their copy of the Grant too,
+ * so each is introduced to the schema the same way, behind the endpoint's own KEL. A member that
+ * lacked it would keep its copy in the missing-schema escrow until the Grant expires, and keri-ts
+ * verifies every escrowed copy again on each escrow pass, against the root's whole KEL: the cost
+ * of that grows with every credential the root issues.
  */
 function* proposeGrant(net: Net, work: Work, hab: Hab, payload: IssuePayload): Operation<Step> {
   const l = net.lane;
@@ -240,11 +247,14 @@ function* proposeGrant(net: Net, work: Work, hab: Hab, payload: IssuePayload): O
   if ((yield* meetHolder(net, work, payload, hab, member)) === "wait") return "wait";
   work.step = "schema";
   const agent = holderAgent(hab, payload.holder)!;
-  const introduce = net.agent.endpoint.reply("/introduce", {
-    cid: net.agent.endpoint.pre,
-    oobi: payload.schema_oobi,
-  });
+  const endpoint = net.agent.endpoint;
+  const introduce = endpoint.reply("/introduce", { cid: endpoint.pre, oobi: payload.schema_oobi });
   yield* deliver(l.runtime, member, agent.eid, [introduce]);
+  for (const other of groupSigningMembers(l.hby, hab.pre)) {
+    if (other !== member) {
+      yield* deliver(l.runtime, member, other, [...keyState(l.hby, endpoint.pre), introduce]);
+    }
+  }
   const credential = credentialOf(l, hab, work.item.operation, payload);
   // Kept in memory so a poll that runs before keri-ts shows the Grant never proposes a second.
   work.grant = (yield* proposeGroupIssuance(l.ops.issuance, {

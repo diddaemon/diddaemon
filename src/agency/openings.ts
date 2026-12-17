@@ -53,9 +53,9 @@ export function* openService(
  * edge routes registered: an Exchanger without a handler for a route accepts nothing on it.
  *
  * No schema is pinned here: a holder takes any credential whose schema it resolved. The issuer's
- * agent introduces the schema's data OOBI to this agent before the Grant and waits until this
- * agent serves the schema (src/kernel/stages/issue.ts), so the custodian verifies the Grant at
- * once; the edge then resolves it from this agent. Registering those handlers with
+ * agent introduces the schema's data OOBI to this agent before the Grant, whether this agent's root
+ * is the holder or the issuer (src/kernel/stages/issue.ts), so the custodian normally verifies the
+ * Grant at once; a holder's edge then resolves it from this agent. Registering those handlers with
  * keri-ts predates the storage-layer refactor and is left as it is.
  */
 export function* openCustody(core: AgentCore, creating: boolean): Operation<Opening<Custody>> {

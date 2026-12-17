@@ -535,7 +535,9 @@ holder resolves the schema itself. Because the introduction goes first, the hold
 the schema before the Grant arrives; a Grant that arrives first waits in keri-ts's missing-schema
 escrow until the holder resolves it. Bytes that are not the SAID's are refused by the holder and
 pinned nowhere. A holder that never resolves the schema never answers the Grant, and keri-ts ends
-the issuance as expired at the Grant's exchange deadline. A CustodyAgent pins no tenant list. The
+the issuance as expired at the Grant's exchange deadline. The issuer's root's other members, its
+edge and its custodian, keep their own copies of the Grant, so the issuer's agent introduces the
+schema to each of them the same way before the Grant. A CustodyAgent pins no tenant list. The
 browser wallet resolves from the account's own agent, `{agent path}/oobi/{said}`: the schema of each
 Grant that waits in keri-ts's missing-schema escrow when it lists offers, and, when a fresh browser
 restores the wallet from custody, the schemas custody's `/status` names for the credentials it holds

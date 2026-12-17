@@ -2,17 +2,21 @@
  * The holder's agent resolves the schema of a credential by the OOBI the issuer's agent introduces,
  * and keri-ts pins the bytes only when they are the SAID's. The issuer's agent sends the Grant
  * whether or not the holder resolves the schema; a holder that never does leaves it unanswered, and
- * the issuance ends at the Grant's own exchange deadline with keri-ts's reason.
+ * the issuance ends at the Grant's own exchange deadline with keri-ts's reason. The issuer root's
+ * other members are introduced to the schema too, so none keeps its copy of the Grant waiting on it.
  */
 import { strict as assert } from "node:assert";
 import { call, run, scoped } from "effection";
-import { timestampMicros } from "keri-ts/runtime";
+import { type Habery, timestampMicros } from "keri-ts/runtime";
 import {
+  discovered,
   enroll,
   openIssuance,
   openWorld,
   prepareHolder,
   readPairing,
+  receive,
+  until,
   untilAsync,
 } from "./helpers/kernel.ts";
 import { ATTRIBUTES, poll } from "./helpers/relay.ts";
@@ -106,6 +110,53 @@ Deno.test({
         }
       } finally {
         yield* call(() => tampered.close());
+        yield* holder.device.close();
+        yield* issuer.device.close();
+      }
+    });
+  },
+});
+
+Deno.test({
+  ...options,
+  name: "the issuer root's other members resolve the schema of the Grant their group sends, so " +
+    "no copy of it waits in their missing-schema escrow",
+  fn: async () => {
+    await run(function* () {
+      const world = yield* openWorld();
+      const issuer = yield* enroll(world, "service");
+      const holder = yield* enroll(world, "edge");
+      try {
+        yield* prepareHolder(world, holder.device, holder.group, issuer.group);
+        const issued = yield* issuer.device.request("/v1/issuer/credentials", {
+          schema: ADDRESS,
+          recipient: yield* discovered(issuer.device, "holder@example.test"),
+          attributes: ATTRIBUTES,
+        });
+        assert.equal(issued.status, 202, JSON.stringify(issued.body));
+        yield* receive(holder.device, holder.device.role.hby.habs.get(holder.group)!);
+        const done = yield* poll(
+          () => issuer.device.request(`/v1/credential-operations/${issued.body.operation_id}`),
+          (r) => r.body.state !== "pending",
+          "issued",
+        );
+        assert.equal(done.body.state, "issued", JSON.stringify(done.body));
+        // Each member keeps a copy of the group's Grant; one without the schema would hold it in
+        // the missing-schema escrow, verified again on every escrow pass, until it expires.
+        const escrowed = (hby: Habery) => [...hby.db.emse?.getTopItemIter() ?? []].length;
+        const device = issuer.device.role.hby;
+        yield* until(
+          () => !!device.db.schema.get(ADDRESS) && escrowed(device) === 0,
+          "the issuer's edge to resolve the schema",
+        );
+        yield* untilAsync(async () =>
+          await run(() =>
+            scoped(function* () {
+              const custody = yield* world.custody.agentForTest(issuer.account);
+              return !!custody.hby.db.schema.get(ADDRESS) && escrowed(custody.hby) === 0;
+            })
+          ), "the issuer's custodian to resolve the schema");
+      } finally {
         yield* holder.device.close();
         yield* issuer.device.close();
       }

@@ -25,6 +25,8 @@ export interface Work {
   item: InboxItem;
   /** The item's deadline, or the exchange's KRAM deadline once keri-ts has opened it. */
   deadline: Date;
+  /** The exchange's KRAM deadline, once keri-ts reported it: the offer or request expires then. */
+  exchangeDeadline?: Date;
   /** The latest step a stage was in, shown by the status reads; no code branches on it. */
   step: string | null;
   /** Why the latest step is waiting, until it is not. */

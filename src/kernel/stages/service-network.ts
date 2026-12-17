@@ -45,7 +45,7 @@ import type { InboxItem } from "../../core/ports/inbox.ts";
 import { Requeue } from "../../core/flow/requeue.ts";
 import type { ReportBody } from "../../core/ports/gateway-reports.ts";
 import { commit, readView, unitOfWork } from "../../core/ports/unit-of-work.ts";
-import { PermanentError } from "../operations.ts";
+import { ISSUANCE_EXPIRED, PermanentError, REQUEST_EXPIRED } from "../operations.ts";
 import { authorings, type EnrollWork, enrollWorkOf, introductions } from "./agent-enroll.ts";
 import { CAPACITY, POLL_MS, startDown, storeDown } from "./item.ts";
 import { holderGrant, issuanceRegistry, issueEvidence, registryAnchor } from "./issue.ts";
@@ -110,7 +110,7 @@ export function* report(net: Net, work: Work): Operation<void> {
   const { outcome, settled, deadline } = evidenceOf(net, work);
   // The exchange's KRAM deadline is reported as soon as the Grant is out, so the gateway's
   // deadline stage never fails an issuance whose Grant is live.
-  if (deadline) work.deadline = deadline;
+  if (deadline) work.deadline = work.exchangeDeadline = deadline;
   const moved = work.deadline.getTime() !== work.item.deadline.getTime();
   const body: ReportBody = {
     type: "progress",
@@ -228,7 +228,7 @@ export function* attempt(net: Net, work: Work, step: Operation<Step>): Operation
   }
   const lapsed = () => {
     const evidence = evidenceOf(net, work);
-    if (evidence.deadline) work.deadline = evidence.deadline;
+    if (evidence.deadline) work.deadline = work.exchangeDeadline = evidence.deadline;
     if (work.heldPending) work.heldPending = anchorPending(net, work);
     return !evidence.settled && !work.heldPending && net.clock.now() >= work.deadline;
   };
@@ -241,21 +241,40 @@ export function* attempt(net: Net, work: Work, step: Operation<Step>): Operation
   // A request that decided has only its Admit left, whatever the clock says. One that asked is
   // read by keri-ts first, which says why it expired; the clock only ends one that still waits.
   const asked = work.apply !== undefined && work.decision === undefined;
+  const offered = work.item.kind === "issue" && work.grant !== undefined;
   const owned = work.grant !== undefined || work.decision !== undefined || asked;
   if (!owned && lapsed()) return yield* fail(net, work, gaveUp());
   try {
     const result = yield* step;
     if (result === "next") work.lastError = null;
-    if (result === "wait" && asked && lapsed()) return yield* fail(net, work, gaveUp());
+    if (result === "wait" && (asked || offered) && lapsed()) {
+      return yield* fail(net, work, expired(work, asked, offered) ?? gaveUp());
+    }
     return result;
   } catch (error) {
     const message = errorText(error);
     if (error instanceof PermanentError) return yield* fail(net, work, message);
     work.lastError = message;
-    if (lapsed()) return yield* fail(net, work, gaveUp());
+    if (lapsed()) return yield* fail(net, work, expired(work, asked, offered) ?? gaveUp());
     console.error(`kernel ${work.item.kind} stage threw`, operation, message);
     return "wait";
   }
+}
+
+/**
+ * The expired reason of an offer (`offered`: the issuance's Grant is out) or a request that `asked`
+ * and has not decided, once the clock passed the exchange's own KRAM deadline: at that moment
+ * keri-ts may refuse the agent's own message with KRAM's lifetime reason, or read the exchange
+ * live for one more look, before it reads it `expired`, and the operation must end with the same
+ * reason either way. Undefined while keri-ts has reported no exchange deadline.
+ */
+function expired(work: Work, asked: boolean, offered: boolean): string | undefined {
+  if (!work.exchangeDeadline) return;
+  if (offered) {
+    work.step = "expired";
+    return ISSUANCE_EXPIRED;
+  }
+  if (asked) return REQUEST_EXPIRED;
 }
 
 /**

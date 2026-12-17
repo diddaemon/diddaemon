@@ -40,6 +40,7 @@ import { evidencedState, issuerEvidence, refusalReason } from "../credentials.ts
 import {
   PermanentError,
   type PresentedResult,
+  REQUEST_EXPIRED,
   type RequestOutcome,
   type RequestPayload,
 } from "../operations.ts";
@@ -131,7 +132,7 @@ function requestOpen(l: Lane, deadline: string, said: string): void {
   const status = presentationStatus(l.ops.presentation, said);
   if (status.state === "expired") throw new PermanentError(`Request expired: ${status.reason}`);
   if (BigInt(l.runtime.clock.now()) * 1000n >= timestampMicros(deadline)!) {
-    throw new PermanentError(`Request expired: the exchange reached its KRAM deadline ${deadline}`);
+    throw new PermanentError(REQUEST_EXPIRED);
   }
 }
 

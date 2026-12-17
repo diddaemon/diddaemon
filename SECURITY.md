@@ -155,6 +155,17 @@ These are documented in [docs/integration.md](docs/integration.md).
   loopback. Never set it on a deployed host.
 - **Nothing is pruned.** The agent keeps every exchange and stored message, and a fresh device
   re-reads the root's mailbox from its start.
+- **A pinned issuer decides where the observer connects.** A tenant's observer pulls the https
+  location that the registrar named by a pinned issuer's `registrar` end role signed. A manager who
+  pins an issuer, and that issuer, choose a URL the registry role then fetches and posts its KEL to:
+  a hosted service whose registry role can reach private addresses should restrict its egress.
+- **Introductions are bounded for all callers together.** A registrar takes 60 introductions a
+  minute and holds 1000 introduced observers. A stranger who spends the minute delays other
+  observers' introductions (and so their first pulls) by a minute at a time; one who introduces 1000
+  AIDs makes the registrar forget observers it already took, which introduce themselves again when
+  their pulls go stale. Registry evidence stays public either way.
+- **Cross-tenant lookups can be counted against.** An issuer granted by a tenant may try 60 emails a
+  minute there, and learns which ones hold an account.
 
 ## Supported versions
 

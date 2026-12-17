@@ -1,6 +1,8 @@
 /**
  * The caller's side of the Tenancy API: what a relying party's server
- * and the operator run to sign `/v1/tenants*` requests with their KERI AID and read the answers.
+ * and the operator run to sign `/v1/tenants*` requests with their KERI AID and read the answers:
+ * tenants, schemas, signup and account grants, enrollments and rotations, recipient grants and
+ * pinned issuers.
  * Its runtime import graph is `cesr` and `src/signing/http.ts`, nothing Deno-only or browser-only,
  * so it runs as is under Deno and Node 24 (type stripping).
  */
@@ -66,6 +68,24 @@ export interface PinnedSchema {
   /** The attribute fields a form asks for: dot paths of string leaves. */
   fields: string[];
   oobi: string;
+}
+
+/** A tenant's grant to an issuer, by its root AID, to find the tenant's holders by email. */
+export interface RecipientGrant {
+  issuer_aid: string;
+  granted_at: string;
+}
+
+/**
+ * An issuer a tenant's relying parties trust: its root AID, the name the tenant's directory shows,
+ * and the OOBI the tenant's observer resolves to find the registrar the issuer's signed
+ * `registrar` end role names.
+ */
+export interface PinnedIssuer {
+  aid: string;
+  name: string;
+  oobi: string;
+  pinned_at: string;
 }
 
 /** A tenant as its manager and the operator see it. */
@@ -292,6 +312,98 @@ export async function deleteSignupGrant(
 
 function grantPath(tenant: string, email: string, kind = "signup-grants"): string {
   return `/v1/tenants/${tenant}/${kind}/${encodeURIComponent(email)}`;
+}
+
+/** The recipient grants of the caller's tenant (or, for the operator, any tenant), by issuer AID. */
+export async function listRecipientGrants(
+  client: TenantClient,
+  name = client.tenant,
+): Promise<RecipientGrant[]> {
+  return (await send<{ grants: RecipientGrant[] }>(client, `/v1/tenants/${name}/recipient-grants`))
+    .grants;
+}
+
+/**
+ * The caller's tenant's (or, for the operator, any tenant's) recipient grant to the issuer root
+ * `issuerAid`; none is a `TenancyError` with status 404.
+ */
+export async function readRecipientGrant(
+  client: TenantClient,
+  issuerAid: string,
+  name = client.tenant,
+): Promise<RecipientGrant> {
+  return await send(client, `/v1/tenants/${name}/recipient-grants/${issuerAid}`);
+}
+
+/**
+ * Let the issuer whose root AID is `issuerAid`, of any tenant or deployment, find the holders of
+ * the caller's tenant (or, for the operator, any tenant) by email when it issues to
+ * `{ tenant, email }`. A grant it has already is answered as it is. Without a grant the issuer's
+ * lookup answers as an unknown email does.
+ */
+export async function grantRecipient(
+  client: TenantClient,
+  issuerAid: string,
+  name = client.tenant,
+): Promise<RecipientGrant> {
+  return await send(client, `/v1/tenants/${name}/recipient-grants/${issuerAid}`, {}, "PUT");
+}
+
+/** Remove the recipient grant to `issuerAid`; whether there was one. */
+export async function deleteRecipientGrant(
+  client: TenantClient,
+  issuerAid: string,
+  name = client.tenant,
+): Promise<boolean> {
+  const path = `/v1/tenants/${name}/recipient-grants/${issuerAid}`;
+  return (await send<{ deleted: boolean }>(client, path, undefined, "DELETE")).deleted;
+}
+
+/** The issuers the caller's tenant (or, for the operator, any tenant) pinned, in pin order. */
+export async function listPinnedIssuers(
+  client: TenantClient,
+  name = client.tenant,
+): Promise<PinnedIssuer[]> {
+  return (await send<{ issuers: PinnedIssuer[] }>(client, `/v1/tenants/${name}/issuers`)).issuers;
+}
+
+/** The issuer `aid` the tenant pinned; none is a `TenancyError` with status 404. */
+export async function readPinnedIssuer(
+  client: TenantClient,
+  aid: string,
+  name = client.tenant,
+): Promise<PinnedIssuer> {
+  return await send(client, `/v1/tenants/${name}/issuers/${aid}`);
+}
+
+/**
+ * Pin the issuer `aid` in the caller's tenant (or, for the operator, any tenant) under `name`,
+ * resolved from `oobi`: the issuer root's OOBI that carries every end role it published,
+ * `{agent URL}/oobi/{aid}` (a diddaemon directory's `registry_oobi`), not its agent OOBI. Its
+ * credentials then verify in the tenant, and the tenant's directory lists it under `issuers`.
+ * Pinning it again replaces its name and OOBI. An OOBI that is not an http or https URL of `aid`
+ * is a `TenancyError` with status 400 and code `invalid_oobi`.
+ */
+export async function pinIssuer(
+  client: TenantClient,
+  issuer: { aid: string; name: string; oobi: string },
+  tenant = client.tenant,
+): Promise<PinnedIssuer> {
+  const { aid, name, oobi } = issuer;
+  return await send(client, `/v1/tenants/${tenant}/issuers/${aid}`, { name, oobi }, "PUT");
+}
+
+/**
+ * Remove the pin of the issuer `aid`; whether there was one. Its credentials read `unavailable`
+ * to the tenant's verifiers once the tenant's observer stops pulling its registrar.
+ */
+export async function unpinIssuer(
+  client: TenantClient,
+  aid: string,
+  name = client.tenant,
+): Promise<boolean> {
+  const path = `/v1/tenants/${name}/issuers/${aid}`;
+  return (await send<{ deleted: boolean }>(client, path, undefined, "DELETE")).deleted;
 }
 
 /**

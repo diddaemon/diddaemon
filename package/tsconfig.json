@@ -20,6 +20,7 @@
     "../src/client/edge-evidence.ts",
     "../src/client/edge.ts",
     "../src/client/email.ts",
+    "../src/client/issuer.ts",
     "../src/client/session.ts",
     "../src/signing/http.ts",
     "../src/tenancy/client.ts",

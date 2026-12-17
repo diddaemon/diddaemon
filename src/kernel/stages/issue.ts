@@ -245,7 +245,7 @@ export function* holderGrant(net: Net, work: Work): Operation<Step> {
  * the Grant unanswered, and keri-ts ends the issuance at the Grant's exchange deadline.
  *
  * The root's other members (its edge and its custodian) each verify their copy of the Grant too,
- * so each is introduced to the schema the same way, behind the endpoint's own KEL. A member that
+ * so each is introduced to the schema the same way, behind the endpoint's key state. A member that
  * lacked it would keep its copy in the missing-schema escrow until the Grant expires, and keri-ts
  * verifies every escrowed copy again on each escrow pass, against the root's whole KEL: the cost
  * of that grows with every credential the root issues.

@@ -135,11 +135,14 @@ export function kel(hby: Habery, pre: string): Uint8Array[] {
  * events after it are left out; a root anchors two for every credential it issues.
  */
 export function keyState(hby: Habery, pre: string): Uint8Array[] {
-  const through = hby.db.getKever(pre)?.lastEst.s ?? -1;
+  const latest = hby.db.getKever(pre)?.lastEst.d;
   const events: Uint8Array[] = [];
-  for (const event of hby.db.clonePreIter(pre, 0)) {
-    if (events.length > through) break;
-    events.push(event);
+  if (!latest) return events;
+  // Found by its SAID: the log keeps events a recovery rotation superseded, so positions in it are
+  // not sequence numbers.
+  for (const [, ordinal, said] of hby.db.fels.getAllItemIter(pre, 0)) {
+    events.push(hby.db.cloneEvtMsg(pre, ordinal, said));
+    if (said === latest) break;
   }
   return events;
 }

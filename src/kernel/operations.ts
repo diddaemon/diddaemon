@@ -36,6 +36,17 @@ export class PermanentError extends Error {
 }
 
 /**
+ * Why an issuance or a verifier's request failed once its exchange passed its own KRAM deadline:
+ * keri-ts's expired reasons (issuance.ts and presenting.ts, which do not export them), so the same
+ * reason ends the operation whether keri-ts read the exchange expired or refused the agent's own
+ * message at that deadline first. Callers recognise expiry by these.
+ */
+export const ISSUANCE_EXPIRED =
+  "Issuance expired: The selected Grant reached its original exchange deadline";
+export const REQUEST_EXPIRED =
+  "Request expired: The presentation reached its original exchange deadline";
+
+/**
  * How long an issuance or a verifier's request may take until its exchange opens, and a
  * revocation its anchor: an operation's deadline from its opening. Once the exchange opens, its
  * KRAM deadline, as keri-ts reports it, replaces it.

@@ -60,6 +60,7 @@ function* openExchange(db: MemoryRoleDatabase, kind: "issue" | "request", at: Da
 }
 
 /** A step that throws what keri-ts throws for the agent's own message past its lifetime. */
+// deno-lint-ignore require-yield
 function* refusedByKram(at: Date): Operation<"wait"> {
   throw new KramRefusedError(EXCHANGE, {
     kind: "drop",
@@ -68,6 +69,7 @@ function* refusedByKram(at: Date): Operation<"wait"> {
   });
 }
 
+// deno-lint-ignore require-yield
 function* stillLive(): Operation<"wait"> {
   return "wait";
 }

@@ -241,7 +241,7 @@ export function* attempt(net: Net, work: Work, step: Operation<Step>): Operation
   // A request that decided has only its Admit left, whatever the clock says. One that asked is
   // read by keri-ts first, which says why it expired; the clock only ends one that still waits.
   const asked = work.apply !== undefined && work.decision === undefined;
-  const offered = work.item.kind === "issue" && work.grant !== undefined;
+  const offered = work.grant !== undefined; // only an issuance proposes a Grant
   const owned = work.grant !== undefined || work.decision !== undefined || asked;
   if (!owned && lapsed()) return yield* fail(net, work, gaveUp());
   try {

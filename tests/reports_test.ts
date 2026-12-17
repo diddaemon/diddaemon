@@ -631,6 +631,60 @@ Deno.test("a report for an ended operation is dropped by the role, progress incl
   });
 });
 
+/**
+ * A role's map holding `ACCOUNT`'s agent and the open enrollment `subject` of it, with `body`
+ * reported for it.
+ */
+function* enrollmentReported(db: RoleDatabase, subject: string, body: ReportBody) {
+  yield* writeIn(db, (s) =>
+    call(async () => {
+      await s.agents.register(ACCOUNT, TENANT, "B" + "a".repeat(43));
+      await s.inbox.accept({
+        operation: subject,
+        kind: "enroll",
+        account: ACCOUNT,
+        tenant: TENANT,
+        payload: {},
+        deadline: new Date("2030-01-01T00:10:00.000Z"),
+      });
+    }));
+  yield* put(db, subject, body);
+}
+
+const awaiting = (db: RoleDatabase) =>
+  viewIn(db, (q) => call(() => q.agents.awaitingAuthorization()));
+
+Deno.test("an enrollment the agent finished keeps its agent when the gateway already ended it", async () => {
+  await run(function* () {
+    // Custody's report ended the enrollment first: the agent's own `done` is answered `ended`.
+    const clock = steppedClock();
+    const db = new MemoryRoleDatabase();
+    const subject = crypto.randomUUID();
+    yield* enrollmentReported(db, subject, done);
+    const { reports } = gateway(() => 0, ["ended"]);
+    assert.equal(yield* sendPending({ db, clock, reports }), 1);
+    assert.deepEqual(
+      (yield* awaiting(db)).map((agent) => agent.account),
+      [ACCOUNT],
+      "its agent still waits for the edge's authorization",
+    );
+  });
+});
+
+Deno.test("an enrollment the gateway ended while the agent still worked abandons its agent", async () => {
+  await run(function* () {
+    const clock = steppedClock();
+    const db = new MemoryRoleDatabase();
+    const subject = crypto.randomUUID();
+    yield* enrollmentReported(db, subject, progress({ step: "author" }));
+    const { reports } = gateway(() => 0, ["ended"]);
+    assert.equal(yield* sendPending({ db, clock, reports }), 1);
+    assert.deepEqual(yield* awaiting(db), []);
+    const item = yield* viewIn(db, (q) => call(() => q.inbox.get(subject)));
+    assert.ok(item?.endedAt, "the role dropped the enrollment's work");
+  });
+});
+
 Deno.test("two reports applied in either order end in the newer one", async () => {
   await run(function* () {
     const db = new MemoryDatabase();

@@ -141,7 +141,7 @@ Deno.test({
         const started = Date.now();
         const issued = yield* serviceAccount.device.request("/v1/issuer/credentials", {
           schema: ADDRESS,
-          recipient: "holder@example.test",
+          recipient: { email: "holder@example.test" },
           attributes: ATTRIBUTES,
         });
         assert.equal(issued.status, 202, JSON.stringify(issued.body));
@@ -510,17 +510,24 @@ Deno.test({
           await world.sql`INSERT INTO profiles(account_id, email, tenant)
             VALUES(${stranger}, 'stranger@example.test', 'other')`;
         });
-        for (const recipient of ["stranger@example.test", strangerAid]) {
+        // Not even naming its tenant, which granted this issuer nothing.
+        for (
+          const recipient of [
+            { email: "stranger@example.test" },
+            { aid: strangerAid },
+            { tenant: "other", email: "stranger@example.test" },
+          ]
+        ) {
           const refused = yield* serviceAccount.device.request("/v1/issuer/credentials", {
             schema: ADDRESS,
             recipient,
             attributes: ATTRIBUTES,
           });
-          assert.equal(refused.status, 404, JSON.stringify(refused.body));
+          assert.deepEqual([refused.status, refused.body.code], [404, "no_holder"]);
         }
         const issued = yield* serviceAccount.device.request("/v1/issuer/credentials", {
           schema: ADDRESS,
-          recipient: "ghost@example.test",
+          recipient: { email: "ghost@example.test" },
           attributes: ATTRIBUTES,
         });
         assert.equal(issued.status, 202, JSON.stringify(issued.body));
@@ -747,7 +754,7 @@ Deno.test({
       const issue = (schema: string) =>
         serviceAccount.device.request("/v1/issuer/credentials", {
           schema,
-          recipient: "holder@example.test",
+          recipient: { email: "holder@example.test" },
           attributes,
         });
       try {
@@ -888,7 +895,7 @@ Deno.test({
         const issue = () =>
           serviceAccount.device.request("/v1/issuer/credentials", {
             schema: ADDRESS,
-            recipient: "holder@example.test",
+            recipient: { email: "holder@example.test" },
             attributes: ATTRIBUTES,
           });
         assert.equal(yield* authorizedAt(), null);

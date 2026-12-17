@@ -22,7 +22,7 @@ import {
 import { bytesToBase64 } from "../../keri/bytes.ts";
 import type { Member } from "../../kernel/members.ts";
 import { controllerOobi, mailboxOobi } from "../public-urls.ts";
-import { CredentialRefused, NotFound } from "../errors.ts";
+import { CredentialRefused, NotFound, RateLimited } from "../errors.ts";
 import { isSaid } from "../ids.ts";
 import type { Account } from "../ports/accounts.ts";
 import type { PresentationRequest, RecipientAccount } from "../ports/queries.ts";
@@ -38,6 +38,7 @@ import {
 } from "./operations.ts";
 import type { Services } from "./services.ts";
 import { profileOf } from "../../tenancy/profiles.ts";
+import { admitted } from "./admission.ts";
 
 /** The credential use cases, by name. */
 export type CredentialUseCase =
@@ -144,8 +145,19 @@ export function* usableSchema(
   return schema;
 }
 
-/** Who a credential goes to or a presentation is asked of: an account's email or an AID. */
-export type Recipient = { email: string } | { aid: string };
+/**
+ * Who a credential goes to or a presentation is asked of: an account of the actor's tenant by its
+ * email, or by its root or edge AID; or an account of another tenant by its email
+ * (`{tenant, email}`), which that tenant's recipient grant to the actor's root must allow.
+ */
+export type Recipient = { email: string } | { aid: string } | { tenant: string; email: string };
+
+/**
+ * Lookups one issuer root may make into one other tenant a minute, counted whether or not that
+ * tenant granted it and whether or not the email has an account, so the limit says nothing of
+ * either.
+ */
+export const CROSS_TENANT_LOOKUPS_PER_MINUTE = 60;
 
 /** Whether `account` is a ready account that holds credentials, with a root. */
 export function isReadyHolder(
@@ -156,18 +168,33 @@ export function isReadyHolder(
 }
 
 /**
- * The root of the ready holder account of the actor's tenant that `recipient` names: its email,
- * its root AID or an edge AID of it. An account of another tenant is not found.
+ * The root of the ready holder account that `recipient` names: in the actor's own tenant by its
+ * email, its root AID or an edge AID of it; in another tenant by its email, only when that tenant
+ * granted the actor's root (`recipient_grants`). Without the grant, for an unknown tenant, an
+ * unknown email or an account that is not a ready holder, the refusal is the same `no_holder`.
+ * Lookups into another tenant are rate limited ({@link CROSS_TENANT_LOOKUPS_PER_MINUTE}) before
+ * anything is read, so the limit says nothing of the grant or the email either.
  */
 function* holderRoot(
-  services: Pick<Services, "db">,
+  services: Pick<Services, "db" | "clock">,
   actor: CredentialActor,
   recipient: Recipient,
 ): Operation<string> {
-  const tenant = actor.account.tenant;
+  const own = actor.account.tenant, issuer = actor.account.aid;
+  const tenant = "tenant" in recipient ? recipient.tenant : own;
+  const by = "email" in recipient ? { email: recipient.email } : { aid: recipient.aid };
+  if (tenant !== own) {
+    const key = `recipient-lookup:${issuer}:${tenant}`;
+    if (!(yield* admitted(services, key, CROSS_TENANT_LOOKUPS_PER_MINUTE))) {
+      throw new RateLimited(60 - services.clock.now().getUTCSeconds());
+    }
+  }
   const account = yield* scoped(function* () {
     const q = yield* readView(services.db);
-    return yield* call(() => q.credentials.recipient(tenant, recipient));
+    if (tenant !== own && !(yield* call(() => q.tenants.recipientGrant(tenant, issuer)))) {
+      return undefined;
+    }
+    return yield* call(() => q.credentials.recipient(tenant, by));
   });
   if (!isReadyHolder(account)) throw new CredentialRefused("no_holder");
   return account.aid;
@@ -208,19 +235,27 @@ export interface Issuance {
   recipient: Recipient;
   /** The schema's attributes; the service sets `d`, `i` and `dt`. */
   attributes: Record<string, unknown>;
+  /** The caller's UUID for the issuance; the service picks one when absent. */
+  operationId?: string;
 }
 
 /**
  * Issue a credential of `schema` to the ready holder `recipient` names. The credential the agent
  * will build is checked against its schema before anything is owed; then the issue operation
- * opens, and its view is returned.
+ * opens, and its view is returned. An `operationId` the account already used for an issuance
+ * answers that issuance as it is, whatever this request names, so a retry after a lost answer
+ * issues once; one used by any other operation is refused `operation_id_taken`.
  */
 export function* issue(
   services: Pick<Services, "db" | "urls" | "clock">,
   actor: CredentialActor<"issue">,
   issuance: Issuance,
 ): Operation<CredentialOperationView> {
-  const { account } = actor, { schema } = issuance;
+  const { account } = actor, { schema, operationId } = issuance;
+  if (operationId) {
+    const prior = yield* issuanceOf(services, account, operationId);
+    if (prior) return credentialOperationView(prior);
+  }
   const holder = yield* holderRoot(services, actor, issuance.recipient);
   const now = services.clock.now();
   const payload: IssuePayload = {
@@ -243,13 +278,17 @@ export function* issue(
   } catch (error) {
     throw new CredentialRefused("invalid_credential", (error as Error).message);
   }
-  const opened = (yield* startOperation(services.db, {
+  const opened = yield* startOperation(services.db, {
+    ...(operationId ? { id: operationId } : {}),
     kind: "issue",
     account: account.account_id,
     payload,
     deadline: credentialDeadline(now),
-  }))!;
-  return credentialOperationView((yield* operationOf(services, account, opened.id))!);
+  });
+  // Taken: by this account's issuance opened since the read above, or by another operation.
+  const view = yield* issuanceOf(services, account, opened?.id ?? operationId!);
+  if (!view) throw new CredentialRefused("operation_id_taken");
+  return credentialOperationView(view);
 }
 
 /** An issued credential as its issuer lists it: its issuance, and its revocation if any. */
@@ -294,8 +333,8 @@ export function* revoke(
   issueId: string,
 ): Operation<CredentialOperationView> {
   const { account } = actor;
-  const issued = yield* operationOf(services, account, issueId);
-  if (issued?.kind !== "issue") throw new NotFound("Credential not found.");
+  const issued = yield* issuanceOf(services, account, issueId);
+  if (!issued) throw new NotFound("Credential not found.");
   if (publicState("issue", issued.status) !== "issued") throw new CredentialRefused("not_issued");
   yield* startOperation(services.db, {
     kind: "revoke",
@@ -324,6 +363,12 @@ export function* credentialOperation(
   const operation = yield* operationOf(services, actor.account, id);
   if (!operation) throw new NotFound("Operation not found.");
   return credentialOperationView(operation);
+}
+
+/** The account's issuance `id`, or undefined when it has none by that id. */
+function* issuanceOf(services: Pick<Services, "db">, account: Account, id: string) {
+  const operation = yield* operationOf(services, account, id);
+  return operation?.kind === "issue" ? operation : undefined;
 }
 
 function* operationOf(services: Pick<Services, "db">, account: Account, id: string) {

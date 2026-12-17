@@ -14,7 +14,7 @@ import {
 } from "../../core/app/credentials.ts";
 import type { Services } from "../../core/app/services.ts";
 import { accountEmail } from "../../core/email.ts";
-import { isLowercaseUuid, isSaid } from "../../core/ids.ts";
+import { isLowercaseUuid, isSaid, isUuid } from "../../core/ids.ts";
 import { base64ToBytes, bytesToBase64 } from "../../keri/bytes.ts";
 import { exact, HttpError } from "./errors.ts";
 import type { Reply } from "./reply.ts";
@@ -46,14 +46,17 @@ export function* credentialRoute(
   switch (useCase) {
     case "issue": {
       const actor = yield* admitCredentialWork(services, caller, "issue");
-      exact(body, ["schema", "recipient", "attributes"]);
+      const optional = "operation_id" in body ? ["operation_id"] : [];
+      exact(body, ["schema", "recipient", "attributes", ...optional]);
       const schema = yield* usableSchema(services, actor, body.schema);
       const attributes = credentialAttributes(body.attributes);
       const recipient = recipientOf(body.recipient);
-      return {
-        body: withStatusUrl(yield* issue(services, actor, { schema, recipient, attributes })),
-        status: 202,
-      };
+      if ("operation_id" in body && !isUuid(body.operation_id)) {
+        throw new HttpError(400, "A valid operation reference is required.");
+      }
+      const operationId = (body.operation_id as string | undefined)?.toLowerCase();
+      const issuance = { schema, recipient, attributes, operationId };
+      return { body: withStatusUrl(yield* issue(services, actor, issuance)), status: 202 };
     }
     case "listIssued": {
       const actor = yield* admitCredentialWork(services, caller, "listIssued");
@@ -124,12 +127,23 @@ function credentialAttributes(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-/** A recipient named by an account's email, or by its root or edge AID. */
+/**
+ * A recipient, exactly one of `{email}` (an account of the caller's tenant), `{aid}` (its root or
+ * an edge AID) and `{tenant, email}` (an account of another tenant, which must grant the caller).
+ */
 function recipientOf(value: unknown): Recipient {
-  if (typeof value !== "string" || value.length > 320) {
-    throw new HttpError(400, "Name the recipient by AID or email.");
+  const invalid = () =>
+    new HttpError(400, "Name the recipient as {email}, {aid} or {tenant, email}.");
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw invalid();
+  const fields = value as Record<string, unknown>;
+  const keys = Object.keys(fields).sort().join(",");
+  const text = (field: unknown, max: number) => typeof field === "string" && field.length <= max;
+  if (keys === "aid" && isSaid(fields.aid)) return { aid: fields.aid };
+  if (keys === "email" && text(fields.email, 320)) return { email: accountEmail(fields.email) };
+  if (keys === "email,tenant" && text(fields.email, 320) && text(fields.tenant, 64)) {
+    return { tenant: fields.tenant as string, email: accountEmail(fields.email) };
   }
-  return value.includes("@") ? { email: accountEmail(value) } : { aid: value };
+  throw invalid();
 }
 
 function canonicalBase64(value: string): boolean {

@@ -5,7 +5,12 @@ import type { InboxItem } from "../../../src/core/ports/inbox.ts";
 import type { RoleAgent } from "../../../src/core/ports/role-agents.ts";
 import type { Pin } from "../../../src/core/ports/role-identities.ts";
 import type { StoredReport } from "../../../src/core/ports/reports.ts";
-import type { SignupGrant, Tenant } from "../../../src/core/ports/tenants.ts";
+import type {
+  PinnedIssuer,
+  RecipientGrant,
+  SignupGrant,
+  Tenant,
+} from "../../../src/core/ports/tenants.ts";
 import type { Decision, OperationRecord } from "../../../src/kernel/operations.ts";
 import type { StoredMember } from "../../../src/kernel/members.ts";
 import type { VerifierResult } from "../../../src/kernel/operations.ts";
@@ -51,6 +56,10 @@ export interface MemoryState {
   schemas: SchemaRecord[];
   /** Keyed by `tenant` and `email`. */
   grants: Map<string, SignupGrant & { tenant: string }>;
+  /** Keyed by `tenant` and issuer AID. */
+  recipientGrants: Map<string, RecipientGrant & { tenant: string }>;
+  /** In pin order. */
+  pinnedIssuers: (PinnedIssuer & { tenant: string })[];
   /** Keyed by `tenant`, `day` and `metric`. */
   usage: Map<string, number>;
   rateLimits: Map<number, Map<string, number>>;
@@ -88,6 +97,8 @@ export function emptyState(): MemoryState {
     }]]),
     schemas: [],
     grants: new Map(),
+    recipientGrants: new Map(),
+    pinnedIssuers: [],
     usage: new Map(),
     rateLimits: new Map(),
     accounts: new Map(),

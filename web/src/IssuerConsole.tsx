@@ -36,7 +36,8 @@ export function IssuerConsole(
     event.preventDefault();
     const attributes = nest(Object.fromEntries(fields.map((f) => [f, values[f] ?? ""])));
     start(function* () {
-      yield* call(() => issueCredential(session, { schema, recipient, attributes }));
+      const to = recipient.includes("@") ? { email: recipient } : { aid: recipient };
+      yield* call(() => issueCredential(session, { schema, recipient: to, attributes }));
       setValues({});
       setRecipient("");
       issued.refresh();

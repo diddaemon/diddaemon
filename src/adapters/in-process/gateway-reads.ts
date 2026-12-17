@@ -1,10 +1,16 @@
 import type { Operation } from "effection";
 import { readRoot, readRotation, ReportRefused } from "../../core/app/reports.ts";
-import { readSchemas, readServiceAgents, readTenants } from "../../core/app/tenant-reads.ts";
+import {
+  readPinnedIssuers,
+  readSchemas,
+  readServiceAgents,
+  readTenants,
+} from "../../core/app/tenant-reads.ts";
 import {
   ALL_TENANTS,
   type EnrollmentRoot,
   type GatewayReads,
+  type IssuerSource,
   type RotationView,
   type ServiceAgentRecord,
 } from "../../core/ports/gateway-reads.ts";
@@ -41,6 +47,10 @@ export class InProcessGatewayReads implements GatewayReads {
 
   *serviceAgents(tenant: string): Operation<ServiceAgentRecord[]> {
     return yield* readServiceAgents({ db: this.db }, { slot: this.slot, tenant }, tenant);
+  }
+
+  *pinnedIssuers(tenant: string): Operation<IssuerSource[]> {
+    return yield* readPinnedIssuers({ db: this.db }, { slot: this.slot, tenant }, tenant);
   }
 
   *schemas(tenant: string): Operation<Uint8Array[]> {

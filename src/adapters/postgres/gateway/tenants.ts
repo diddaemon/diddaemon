@@ -3,6 +3,8 @@ import type { Capability } from "../../../account-profile.ts";
 import type { ControllerEvidence } from "../../../tenancy/evidence.ts";
 import type {
   CountedMetric,
+  PinnedIssuer,
+  RecipientGrant,
   SignupGrant,
   Tenant,
   TenantPatch,
@@ -28,7 +30,10 @@ interface GrantRow {
   display_name: string | null;
 }
 
-/** The tenants, tenant_schemas, signup_grants and tenant_usage tables. */
+/**
+ * The tenants, tenant_schemas, signup_grants, recipient_grants, pinned_issuers and tenant_usage
+ * tables.
+ */
 export class PostgresTenantStore implements TenantStore {
   constructor(private readonly sql: Queryable) {}
 
@@ -144,6 +149,58 @@ export class PostgresTenantStore implements TenantStore {
   async deleteSignupGrant(tenant: string, email: string): Promise<boolean> {
     const deleted = await this.sql`DELETE FROM signup_grants
       WHERE tenant=${tenant} AND email=${email} RETURNING email`;
+    return deleted.length > 0;
+  }
+
+  async recipientGrant(tenant: string, issuerAid: string): Promise<RecipientGrant | undefined> {
+    const [row] = await this.sql<RecipientGrant[]>`SELECT issuer_aid AS "issuerAid",
+      granted_at AS "grantedAt" FROM recipient_grants
+      WHERE tenant=${tenant} AND issuer_aid=${issuerAid}`;
+    return row;
+  }
+
+  async recipientGrants(tenant: string): Promise<RecipientGrant[]> {
+    return [
+      ...await this.sql<RecipientGrant[]>`SELECT issuer_aid AS "issuerAid",
+        granted_at AS "grantedAt" FROM recipient_grants WHERE tenant=${tenant}
+        ORDER BY issuer_aid`,
+    ];
+  }
+
+  async putRecipientGrant(tenant: string, issuerAid: string): Promise<RecipientGrant> {
+    await this.sql`INSERT INTO recipient_grants(tenant, issuer_aid)
+      VALUES(${tenant}, ${issuerAid}) ON CONFLICT DO NOTHING`;
+    return (await this.recipientGrant(tenant, issuerAid))!;
+  }
+
+  async deleteRecipientGrant(tenant: string, issuerAid: string): Promise<boolean> {
+    const deleted = await this.sql`DELETE FROM recipient_grants
+      WHERE tenant=${tenant} AND issuer_aid=${issuerAid} RETURNING issuer_aid`;
+    return deleted.length > 0;
+  }
+
+  async pinnedIssuers(tenant: string): Promise<PinnedIssuer[]> {
+    return [
+      ...await this.sql<PinnedIssuer[]>`SELECT aid, name, oobi, pinned_at AS "pinnedAt"
+        FROM pinned_issuers WHERE tenant=${tenant} ORDER BY pinned_at, aid`,
+    ];
+  }
+
+  async pinIssuer(
+    tenant: string,
+    issuer: { aid: string; name: string; oobi: string },
+  ): Promise<PinnedIssuer> {
+    const { aid, name, oobi } = issuer;
+    const [row] = await this.sql<PinnedIssuer[]>`INSERT INTO pinned_issuers(tenant, aid, name, oobi)
+      VALUES(${tenant}, ${aid}, ${name}, ${oobi})
+      ON CONFLICT(tenant, aid) DO UPDATE SET name=EXCLUDED.name, oobi=EXCLUDED.oobi
+      RETURNING aid, name, oobi, pinned_at AS "pinnedAt"`;
+    return row;
+  }
+
+  async unpinIssuer(tenant: string, aid: string): Promise<boolean> {
+    const deleted = await this.sql`DELETE FROM pinned_issuers
+      WHERE tenant=${tenant} AND aid=${aid} RETURNING aid`;
     return deleted.length > 0;
   }
 

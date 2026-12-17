@@ -2,6 +2,12 @@ import type { Operation } from "effection";
 import type { OperationStatus } from "../../kernel/operations.ts";
 import type { Member } from "../../kernel/members.ts";
 
+/** An issuer a tenant pinned, as its observer follows it: its root AID and its OOBI. */
+export interface IssuerSource {
+  aid: string;
+  oobi: string;
+}
+
 /** The root custody reported for an enrollment (src/core/app/reports.ts `readRoot`). */
 export interface EnrollmentRoot {
   group: string;
@@ -73,6 +79,11 @@ export interface GatewayReads {
    * gateway did not answer.
    */
   serviceAgents(tenant: string): Operation<ServiceAgentRecord[]>;
+  /**
+   * The issuers `tenant` pinned, each by its root AID and the OOBI it is resolved from: the
+   * registry role's observer follows each. Throws when the gateway did not answer.
+   */
+  pinnedIssuers(tenant: string): Operation<IssuerSource[]>;
   /**
    * The raw bytes of each schema `tenant` pinned, in the order it pinned them (the agent and
    * custody roles pin them in each keystore). Throws when the gateway did not answer.

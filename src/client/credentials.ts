@@ -31,6 +31,18 @@ export interface Participant {
    * `{agent URL}/{agent AID}/oobi/{root}/agent/{agent AID}`.
    */
   oobi: string;
+  /**
+   * A participant that issues: its root's OOBI carrying every end role it published,
+   * `{agent URL}/{agent AID}/oobi/{root}`, which a relying party of another tenant pins.
+   */
+  registry_oobi?: string;
+}
+
+/** An issuer the tenant pinned: its root AID, name and the OOBI it is resolved from. */
+export interface PinnedIssuer {
+  aid: string;
+  name: string;
+  oobi: string;
 }
 
 /** A credential schema the tenant pinned, which its issuers issue and request. */
@@ -47,6 +59,8 @@ export interface CredentialSchema {
 export interface Directory {
   participants: Participant[];
   schemas: CredentialSchema[];
+  /** The issuers outside the tenant's participants that it trusts. */
+  issuers: PinnedIssuer[];
 }
 
 /** What a credential discloses, for display. */
@@ -101,7 +115,7 @@ export interface PresentationRequest {
   deadline: string | null;
 }
 
-/** The public directory of a tenant: its participants and the schemas it pinned. */
+/** The public directory of a tenant: its participants, the schemas and the issuers it pinned. */
 export async function readDirectory(apiBase: string, tenant: string): Promise<Directory> {
   const response = await fetch(new URL(`/v1/tenants/${tenant}/directory`, apiBase));
   if (!response.ok) throw new Error("The tenant's directory is unavailable");
@@ -116,15 +130,16 @@ function accountGroup(session: Session): Hab {
 }
 
 /**
- * Resolve the OOBI of each participant whose key state this wallet lacks, and of each schema it
- * has not pinned, through the wallet's OOBI resolver (which goes through the account's agent), so
- * their Grants and Applies are accepted.
+ * Resolve the OOBI of each participant and pinned issuer whose key state this wallet lacks, and of
+ * each schema it has not pinned, through the wallet's OOBI resolver (which goes through the
+ * account's agent), so their Grants and Applies are accepted.
  */
 async function learnDirectory(session: Session): Promise<void> {
   const { hby, oobis } = session.wallet;
   const directory = await readDirectory(session.apiBase, session.tenant);
   const pending = [
-    ...directory.participants.flatMap((p) => hby.db.getKever(p.aid) ? [] : [[p.name, p.oobi]]),
+    ...[...directory.participants, ...directory.issuers ?? []]
+      .flatMap((p) => hby.db.getKever(p.aid) ? [] : [[p.name, p.oobi]]),
     ...directory.schemas.flatMap((s) => hby.db.schema.get(s.said) ? [] : [[s.name, s.oobi]]),
   ];
   for (const [name, oobi] of pending) {
@@ -430,11 +445,19 @@ export interface IssuedCredential extends Omit<CredentialOperation, "state"> {
   issued_at: string;
 }
 
+/**
+ * Who a credential goes to: an account of the issuer's tenant by its email, or by its root or
+ * edge AID; or an account of another tenant by its email, which that tenant must have granted the
+ * issuer's root (its manager's recipient grant).
+ */
+export type Recipient = { email: string } | { aid: string } | { tenant: string; email: string };
+
 export interface IssueInput {
   schema: string;
-  /** The holder's email, root AID or edge AID. */
-  recipient: string;
+  recipient: Recipient;
   attributes: Record<string, unknown>;
+  /** The caller's UUID: the same id again answers the same issuance. */
+  operationId?: string;
 }
 
 export interface PresentationResult {
@@ -477,7 +500,11 @@ export interface VerifyResult {
 }
 
 export function issueCredential(session: Session, input: IssueInput): Promise<CredentialOperation> {
-  return apiCall(session, "/v1/issuer/credentials", input);
+  const { operationId, ...rest } = input;
+  return apiCall(session, "/v1/issuer/credentials", {
+    ...rest,
+    ...(operationId ? { operation_id: operationId } : {}),
+  });
 }
 
 /** Poll every `everyMs` until `settled` holds; rejects when `timeoutMs` passes. */

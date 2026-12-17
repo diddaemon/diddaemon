@@ -62,7 +62,7 @@ function* poll(
 const issue = (device: Device) =>
   device.request("/v1/issuer/credentials", {
     schema: ADDRESS,
-    recipient: "holder@example.test",
+    recipient: { email: "holder@example.test" },
     attributes: ADDRESS_ATTRIBUTES,
   });
 

@@ -59,6 +59,7 @@ export type TenancyCode =
   | "operator_bound"
   | "schema_name_taken"
   | "invalid_schema"
+  | "invalid_oobi"
   | "no_account";
 
 /** Why an account was refused a credential use case. */
@@ -72,6 +73,7 @@ export type CredentialCode =
   | "invalid_credential"
   | "not_issued"
   | "request_id_taken"
+  | "operation_id_taken"
   | "verify_unavailable"
   | "verify_unanswered";
 
@@ -245,6 +247,7 @@ const TENANCY_MESSAGES: Record<TenancyCode, string> = {
   schema_name_taken:
     "This tenant pinned this name to another schema, or this schema under another name.",
   invalid_schema: "This is not a credential schema this tenant can pin.",
+  invalid_oobi: "Give the issuer's OOBI as an http or https URL of its AID: {base}/oobi/{aid}.",
   no_account: "This tenant has no account with that email.",
 };
 
@@ -267,6 +270,7 @@ const CREDENTIAL_MESSAGES: Record<CredentialCode, string> = {
   invalid_credential: "The credential does not match its schema.",
   not_issued: "Only an issued credential can be revoked.",
   request_id_taken: "This request_id is already used.",
+  operation_id_taken: "This operation_id is already used by another operation.",
   verify_unavailable: "The verification is not available here.",
   verify_unanswered: "The verification did not finish.",
 };

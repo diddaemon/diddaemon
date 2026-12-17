@@ -46,7 +46,7 @@ type ServiceAccount = { device: Device; group: string; lead: string };
 function* issue(serviceAccount: ServiceAccount) {
   const issued = yield* serviceAccount.device.request("/v1/issuer/credentials", {
     schema: ADDRESS,
-    recipient: "holder@example.test",
+    recipient: { email: "holder@example.test" },
     attributes: ATTRIBUTES,
   });
   assert.equal(issued.status, 202, JSON.stringify(issued.body));

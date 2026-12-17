@@ -76,7 +76,7 @@ async function issue(name: string, recipient: string) {
   const session = sessions.get(name)!;
   const started = await issueCredential(session, {
     schema: await address(session.apiBase),
-    recipient,
+    recipient: { email: recipient },
     attributes: ATTRIBUTES,
   });
   return started.operation_id;

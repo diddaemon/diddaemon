@@ -6,14 +6,7 @@ import { roleEnvironment } from "../src/roles/config.ts";
 import { loadSecrets } from "../src/runtime/secrets.ts";
 import { useTestDatabase } from "./fixtures/database.ts";
 import { initializeTestSchema } from "./fixtures/schema.ts";
-
-/** Loopback ports nothing listens on: the agent's, custody's and the registry's. */
-function freePorts(count: number): number[] {
-  const listeners = Array.from({ length: count }, () => Deno.listen({ port: 0 }));
-  const ports = listeners.map((listener) => (listener.addr as Deno.NetAddr).port);
-  listeners.forEach((listener) => listener.close());
-  return ports;
-}
+import { freePort } from "./helpers/ports.ts";
 
 /** The first output line that says the role is listening, or the output so far if it ends. */
 async function readUntilListening(stream: ReadableStream<Uint8Array>): Promise<string> {
@@ -40,7 +33,7 @@ for (const role of ["registry", "custody"] as const) {
         try {
           const secretFile = `${directory}/secret.json`;
           yield* call(() => loadSecrets(secretFile, true));
-          const [agent, custody, registry] = freePorts(3);
+          const [agent, custody, registry] = [freePort(), freePort(), freePort()];
           const port = role === "custody" ? custody : registry;
           const child = new Deno.Command(Deno.execPath(), {
             args: ["run", "-A", "--unstable-ffi", "src/roles/process.ts", role],

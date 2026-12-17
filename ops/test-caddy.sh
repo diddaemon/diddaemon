@@ -10,6 +10,8 @@ caddy_image="$(sed -n 's/^ *image: *\(caddy:[^ ]*\)$/\1/p' ops/compose.yaml)"
 suffix="${GITHUB_RUN_ID:-$$}-${RANDOM}"
 network="diddaemon-caddy-test-$suffix"
 fixture="$(mktemp -d)"
+# mktemp makes it private to this user; the image runs as its own user and must read it.
+chmod 755 "$fixture"
 cleanup() {
   docker rm -f "$network-upstream" "$network-caddy" >/dev/null 2>&1 || true
   docker network rm "$network" >/dev/null 2>&1 || true

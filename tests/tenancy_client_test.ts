@@ -40,6 +40,7 @@ import { initializeTestSchema } from "./fixtures/schema.ts";
 import { seedAccount } from "./helpers/accounts.ts";
 import { testEdge } from "./helpers/edge.ts";
 import { PostgresDatabase } from "../src/adapters/postgres/gateway/database.ts";
+import { freePort } from "./helpers/ports.ts";
 
 Deno.test({
   sanitizeOps: false,
@@ -47,9 +48,7 @@ Deno.test({
   name: "the library registers a tenant, reads it and its usage, and enrolls and rotates accounts",
   fn: async () => {
     // The signed destination is the configured origin, so the port is chosen before serving.
-    const probe = Deno.listen({ hostname: "127.0.0.1", port: 0 });
-    const port = probe.addr.port;
-    probe.close();
+    const port = freePort();
     const origin = `http://127.0.0.1:${port}`;
     const dir = await Deno.makeTempDir({ prefix: "diddaemon-tenant-client-" });
     const operatorEdge = testEdge();

@@ -179,7 +179,7 @@ function* holderRoot(
   services: Pick<Services, "db" | "clock">,
   actor: CredentialActor,
   recipient: Recipient,
-): Operation<{ aid: string; tenant: string }> {
+): Operation<string> {
   const own = actor.account.tenant, issuer = actor.account.aid;
   const tenant = "tenant" in recipient ? recipient.tenant : own;
   const by = "email" in recipient ? { email: recipient.email } : { aid: recipient.aid };
@@ -197,25 +197,7 @@ function* holderRoot(
     return yield* call(() => q.credentials.recipient(tenant, by));
   });
   if (!isReadyHolder(account)) throw new CredentialRefused("no_holder");
-  return { aid: account.aid, tenant };
-}
-
-/**
- * Refuse a credential of `schema` to a holder of `tenant` unless that tenant pinned it
- * (`holder_schema_not_pinned`): the holder's tenant decides which schemas its wallets take, and its
- * CustodyAgents hold only those, so a Grant of any other escrows there until it expires. Asked
- * only once the holder resolved, so an issuer without the tenant's grant still reads `no_holder`.
- */
-function* holderTakes(
-  services: Pick<Services, "db">,
-  tenant: string,
-  schema: TenantSchema,
-): Operation<void> {
-  const pinned = yield* scoped(function* () {
-    const q = yield* readView(services.db);
-    return yield* call(() => q.tenants.schema(tenant, schema.said));
-  });
-  if (!pinned) throw new CredentialRefused("holder_schema_not_pinned");
+  return account.aid;
 }
 
 /**
@@ -274,9 +256,7 @@ export function* issue(
     const prior = yield* issuanceOf(services, account, operationId);
     if (prior) return credentialOperationView(prior);
   }
-  const recipient = yield* holderRoot(services, actor, issuance.recipient);
-  yield* holderTakes(services, recipient.tenant, schema);
-  const holder = recipient.aid;
+  const holder = yield* holderRoot(services, actor, issuance.recipient);
   const now = services.clock.now();
   const payload: IssuePayload = {
     schema: schema.said,
@@ -424,7 +404,7 @@ export function* requestPresentation(
   actor: CredentialActor<"requestPresentation">,
   ask: PresentationAsk,
 ): Operation<RequestedView> {
-  const holder = (yield* holderRoot(services, actor, { aid: ask.holder })).aid;
+  const holder = yield* holderRoot(services, actor, { aid: ask.holder });
   if (holder !== ask.holder) throw new CredentialRefused("holder_not_root");
   const payload: RequestPayload = {
     schema: ask.schema.said,

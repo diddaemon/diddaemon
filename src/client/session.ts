@@ -15,7 +15,7 @@
  * Framework-free; `apiBase` is the diddaemon origin, so another web app can use it too.
  */
 import { openWebWallet, type WebWallet, type WebWalletHealth } from "@keri-ts/wallet/web";
-import { type Siger, type Signer } from "cesr";
+import { parseBytes, type SerderKERI, type Siger, type Signer } from "cesr";
 import { createScope, run, spawn, suspend, withResolvers } from "effection";
 import { MemStoreOpener } from "keri-ts/db";
 import {
@@ -743,9 +743,10 @@ const introductions = (pairing: Pairing) =>
  * resolve the agent's OOBI, make the agent each edge's mailbox, and make it the account root's
  * mailbox (the group's reply, which an edge-led account's edge signature alone completes; an
  * account's root already names it, and its wallet holds that reply from its rejoin). Then
- * nothing may be missing.
+ * nothing may be missing, and the agent must hold each root's reply ({@link deliverRootMailbox}),
+ * by `deadline`.
  */
-async function onboard(wallet: WebWallet, relay: Relay): Promise<void> {
+async function onboard(wallet: WebWallet, relay: Relay, deadline: number): Promise<void> {
   for (const next of wallet.relayStatus()) {
     if (next.step === "resolve-oobi") {
       const resolved = await wallet.oobis.resolve(next.oobi);
@@ -765,6 +766,58 @@ async function onboard(wallet: WebWallet, relay: Relay): Promise<void> {
   if (missing.length > 0) {
     throw new Error(`The wallet's relay is not ready: ${JSON.stringify(missing)}`);
   }
+  const { hby } = wallet;
+  for (const hab of hby.habs.values()) {
+    if (hby.db.getHab(hab.pre)?.mid) await deliverRootMailbox(wallet, relay, hab.pre, deadline);
+  }
+}
+
+/**
+ * Make sure the account's agent holds the root's `mailbox` reply naming it, delivering the
+ * reply again when it does not. keri-ts accepts the reply in the wallet as the edge signs it,
+ * before it reaches the agent, and keeps no outbox of the delivery: a page that navigates away
+ * mid-delivery leaves a wallet whose relay status lists nothing missing while its agent cannot
+ * route to the root, so nothing can reach the account. So this reads the agent's own state: the
+ * root's mailbox OOBI as the agent serves it. When that names no route, the wallet posts its
+ * accepted reply to the agent's mailbox admin route again, then reads until the agent serves it.
+ * An agent that already holds it is sent nothing.
+ */
+async function deliverRootMailbox(
+  wallet: WebWallet,
+  relay: Relay,
+  root: string,
+  deadline: number,
+): Promise<void> {
+  for (let sent = false;;) {
+    if (await agentServesRootMailbox(relay, root)) return;
+    if (!sent) {
+      const done = await wallet.groups.completeMailbox(root, relay.aid);
+      if (done.outcome !== "authorized") {
+        throw new Error(`Delivering the root's mailbox reply again was ${done.outcome}`);
+      }
+      sent = true;
+      continue;
+    }
+    if (Date.now() > deadline) {
+      throw new Error("Timed out waiting for the account's agent to hold the root's mailbox reply");
+    }
+    await pause(500);
+  }
+}
+
+/** Whether the root's mailbox OOBI, as the account's agent serves it, names the agent. */
+async function agentServesRootMailbox(relay: Relay, root: string): Promise<boolean> {
+  const served = await fetch(`${agentPath(relay)}/oobi/${root}/mailbox/${relay.aid}`);
+  if (!served.ok) {
+    await served.body?.cancel();
+    return false;
+  }
+  return parseBytes(new Uint8Array(await served.arrayBuffer())).some(({ body }) => {
+    const reply = body as SerderKERI;
+    const a = reply.sad?.a as { cid?: string; role?: string; eid?: string } | undefined;
+    return reply.ilk === "rpy" && reply.route === "/end/role/add" && a?.cid === root &&
+      a?.role === "mailbox" && a?.eid === relay.aid;
+  });
 }
 
 /**
@@ -1112,7 +1165,7 @@ export async function completeEnrollment(
     }
   }
   onProgress("agent");
-  await onboard(wallet, relay);
+  await onboard(wallet, relay, deadline);
   if (refill) await reconcile(session);
   onProgress("ready");
   return summary(session, pairing);
@@ -1177,7 +1230,7 @@ export async function signIn(
     pairing.account.status === "ready" && state.wallet &&
     joined(state.wallet, pairing, session.edge.aid)
   ) {
-    await onboard(state.wallet, pairing.agent!);
+    await onboard(state.wallet, pairing.agent!, Date.now() + (options.timeoutMs ?? 180_000));
     state.lead = pairing.account.lead;
     void reconcile(session).catch((error) => console.error(error));
     return summary(session, pairing);

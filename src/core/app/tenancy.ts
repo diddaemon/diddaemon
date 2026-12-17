@@ -415,8 +415,9 @@ export function* readRecipientGrant(
 
 /**
  * Let the issuer whose root AID is `issuerAid`, in this tenant or another, or in another
- * deployment, find the tenant's holders by email when it issues (`{tenant, email}` recipients).
- * A grant it has already is answered as it is.
+ * deployment, discover the tenant's holders by email (`POST /v1/issuer/recipients/discover` with
+ * `{tenant, email}`). Issuing to a holder's OOBI needs no grant. A grant it has already is
+ * answered as it is.
  */
 export function* grantRecipient(
   services: Pick<Services, "db">,

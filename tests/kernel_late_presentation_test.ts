@@ -14,7 +14,7 @@ import { call, run, sleep } from "effection";
 import { Wallet } from "@keri-ts/wallet";
 import { createWalletBaser } from "@keri-ts/wallet/lmdb";
 import { enroll, openWorld, SERVICE_ACCOUNT, type World } from "./helpers/kernel.ts";
-import { ATTRIBUTES, HOLDER, present, receiveCredential } from "./helpers/relay.ts";
+import { ATTRIBUTES, present, receiveCredential } from "./helpers/relay.ts";
 import { SERVER_KRAM } from "../src/keri/kram.ts";
 import { writing } from "./helpers/unit-of-work.ts";
 import { putSignupGrant } from "../src/tenancy/signup-grants.ts";
@@ -73,7 +73,6 @@ function* openState(world: World) {
     }));
   yield* writing(world.sql, (s) => s.tenants.pin("state", "address", address));
   const issuer = yield* enroll(world, "service", "issuer@state.example", "state");
-  yield* writing(world.sql, (s) => s.tenants.putRecipientGrant("default", issuer.group));
   return issuer;
 }
 
@@ -87,10 +86,10 @@ Deno.test({
       const verifier = yield* enroll(world, "service", SERVICE_ACCOUNT);
       const lane = yield* receiveCredential(world, issuer, {
         tenant: "state",
-        *issue() {
+        *issue(_group, holderOobi) {
           const issued = yield* issuer.device.request("/v1/issuer/credentials", {
             schema: ADDRESS,
-            recipient: { tenant: "default", email: HOLDER },
+            recipient: { oobi: holderOobi },
             attributes: ATTRIBUTES,
           });
           assert.equal(issued.status, 202, JSON.stringify(issued.body));

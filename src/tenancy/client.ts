@@ -336,10 +336,10 @@ export async function readRecipientGrant(
 }
 
 /**
- * Let the issuer whose root AID is `issuerAid`, of any tenant or deployment, find the holders of
- * the caller's tenant (or, for the operator, any tenant) by email when it issues to
- * `{ tenant, email }`. A grant it has already is answered as it is. Without a grant the issuer's
- * lookup answers as an unknown email does.
+ * Let the issuer whose root AID is `issuerAid`, of any tenant or deployment, discover the holders
+ * of the caller's tenant (or, for the operator, any tenant) by email, with `{ tenant, email }`.
+ * Issuing to a holder's OOBI needs no grant. A grant it has already is answered as it is. Without
+ * a grant the issuer's discovery answers as an unknown email does.
  */
 export async function grantRecipient(
   client: TenantClient,

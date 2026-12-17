@@ -13,6 +13,7 @@ import { viewIn } from "./ports/harness.ts";
 import { ADDRESS, ADDRESS_ATTRIBUTES } from "./helpers/schemas.ts";
 import {
   type Device,
+  discovered,
   enroll,
   openWorld,
   prepareHolder,
@@ -42,12 +43,13 @@ function* poll(
   throw new Error(`timed out waiting for ${what}: ${JSON.stringify((yield* read()).body)}`);
 }
 
-const issue = (device: Device) =>
-  device.request("/v1/issuer/credentials", {
+function* issue(device: Device) {
+  return yield* device.request("/v1/issuer/credentials", {
     schema: ADDRESS,
-    recipient: { email: "holder@example.test" },
+    recipient: yield* discovered(device, "holder@example.test"),
     attributes: ADDRESS_ATTRIBUTES,
   });
+}
 
 interface Row {
   status: string;

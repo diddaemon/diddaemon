@@ -238,6 +238,13 @@ const CREDENTIALS: readonly Route[] = [
   {
     family: "credentials",
     method: "POST",
+    pattern: /^\/v1\/issuer\/recipients\/discover$/,
+    useCase: "discoverRecipient",
+    signer: "edge",
+  },
+  {
+    family: "credentials",
+    method: "POST",
     pattern: /^\/v1\/verifier\/requests$/,
     useCase: "requestPresentation",
     signer: "edge",

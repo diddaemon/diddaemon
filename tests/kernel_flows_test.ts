@@ -25,6 +25,7 @@ import { signedFromGateway } from "./helpers/internal.ts";
 import { ADDRESS, ADDRESS_ATTRIBUTES } from "./helpers/schemas.ts";
 import {
   type Device,
+  discovered,
   enroll,
   openWorld,
   pendingGrants,
@@ -109,12 +110,13 @@ function* waitOnRoute(world: World, id: string): Operation<Row> {
   return row!;
 }
 
-const issue = (device: Device) =>
-  device.request("/v1/issuer/credentials", {
+function* issue(device: Device) {
+  return yield* device.request("/v1/issuer/credentials", {
     schema: ADDRESS,
-    recipient: { email: "holder@example.test" },
+    recipient: yield* discovered(device, "holder@example.test"),
     attributes: ADDRESS_ATTRIBUTES,
   });
+}
 
 Deno.test({
   name: "an issuance whose holder is unreachable after its anchor retries, survives an agent " +

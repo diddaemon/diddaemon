@@ -51,6 +51,7 @@ import { reconcileAuthorizedEdges } from "../src/roles/agent.ts";
 import { systemClock } from "../src/core/ports/clock.ts";
 import {
   adoptRoot,
+  discovered,
   enroll,
   meetAgent,
   obtainSeed,
@@ -142,7 +143,7 @@ Deno.test({
         const started = Date.now();
         const issued = yield* serviceAccount.device.request("/v1/issuer/credentials", {
           schema: ADDRESS,
-          recipient: { email: "holder@example.test" },
+          recipient: yield* discovered(serviceAccount.device, "holder@example.test"),
           attributes: ATTRIBUTES,
         });
         assert.equal(issued.status, 202, JSON.stringify(issued.body));
@@ -481,7 +482,7 @@ Deno.test({
 
 Deno.test({
   name: "issuing to a recipient its custodian agent does not know ends failed, with a reason; " +
-    "a holder of another tenant is not found",
+    "discovery finds no holder of another tenant without its grant",
   sanitizeOps: false,
   sanitizeResources: false,
   fn: async () => {
@@ -502,7 +503,7 @@ Deno.test({
           await world.sql`INSERT INTO role_agents(role, account_id, agent_aid)
             VALUES('custody', ${ghost}, ${"B" + "A".repeat(43)})`;
         });
-        // A ready holder of another tenant is no recipient, by email or by root.
+        // A ready holder of another tenant, which granted this issuer nothing.
         const stranger = crypto.randomUUID(), strangerAid = "E" + "B".repeat(43);
         yield* call(async () => {
           await world.sql`INSERT INTO tenants(name,title) VALUES('other','Other')`;
@@ -511,24 +512,23 @@ Deno.test({
           await world.sql`INSERT INTO profiles(account_id, email, tenant)
             VALUES(${stranger}, 'stranger@example.test', 'other')`;
         });
-        // Not even naming its tenant, which granted this issuer nothing.
+        // Discovery finds it neither by email in this tenant nor in its own, which granted this
+        // issuer nothing.
         for (
-          const recipient of [
-            { email: "stranger@example.test" },
-            { aid: strangerAid },
-            { tenant: "other", email: "stranger@example.test" },
-          ]
+          const by of [{ email: "stranger@example.test" }, {
+            tenant: "other",
+            email: "stranger@example.test",
+          }]
         ) {
-          const refused = yield* serviceAccount.device.request("/v1/issuer/credentials", {
-            schema: ADDRESS,
-            recipient,
-            attributes: ATTRIBUTES,
-          });
+          const refused = yield* serviceAccount.device.request(
+            "/v1/issuer/recipients/discover",
+            by,
+          );
           assert.deepEqual([refused.status, refused.body.code], [404, "no_holder"]);
         }
         const issued = yield* serviceAccount.device.request("/v1/issuer/credentials", {
           schema: ADDRESS,
-          recipient: { email: "ghost@example.test" },
+          recipient: yield* discovered(serviceAccount.device, "ghost@example.test"),
           attributes: ATTRIBUTES,
         });
         assert.equal(issued.status, 202, JSON.stringify(issued.body));
@@ -600,14 +600,14 @@ Deno.test({
         });
         assert.equal(rejoined.outcome, "joined", JSON.stringify(rejoined));
         assert.deepEqual(relayOnboarding(adminHby, relay), []);
-        // The issuer route takes holder recipients only, so the operation is written as the route
-        // writes it, with the holder's root OOBI (served by its own agent) for a mailbox OOBI and
-        // B's agent, which the issuer introduces itself to, for the holder's CustodyAgent.
-        const id = yield* openIssuance(world, a, {
-          holder: b.group,
-          oobi: oobiOf(b.group),
-          agent: { aid: b.agent!, oobi: `${urlOf(b.agent!)}/oobi/${b.agent}/controller` },
-        }, ATTRIBUTES);
+        // Named by the OOBI of its root at its own agent: the root's `agent` end role names the
+        // agent the issuer introduces itself to.
+        const id = yield* openIssuance(
+          world,
+          a,
+          { holder: b.group, oobi: oobiOf(b.group) },
+          ATTRIBUTES,
+        );
         const operationRow = () =>
           call(() =>
             world.sql`SELECT status, reason, outcome FROM operations WHERE id=${id}`.then((
@@ -752,12 +752,13 @@ Deno.test({
       const holder = holderAccount.device.role;
       const holderAccountHab = holder.hby.habs.get(holderAccount.group)!;
       const attributes = { memberName: "Alex Holder", level: "gold" };
-      const issue = (schema: string) =>
-        serviceAccount.device.request("/v1/issuer/credentials", {
+      const issue = function* (schema: string) {
+        return yield* serviceAccount.device.request("/v1/issuer/credentials", {
           schema,
-          recipient: { email: "holder@example.test" },
+          recipient: yield* discovered(serviceAccount.device, "holder@example.test"),
           attributes,
         });
+      };
       try {
         yield* prepareHolder(
           world,
@@ -895,7 +896,7 @@ Deno.test({
         const issue = () =>
           serviceAccount.device.request("/v1/issuer/credentials", {
             schema: ADDRESS,
-            recipient: { email: "holder@example.test" },
+            recipient: { aid: holderAccount.group },
             attributes: ATTRIBUTES,
           });
         assert.equal(yield* authorizedAt(), null);

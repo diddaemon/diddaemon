@@ -7,9 +7,9 @@
  *
  * ```ts
  * const issuer = yield* createIssuerClient({ origin, tenant: "state", email, password });
+ * const { oobi } = yield* issuer.discover({ tenant: "residents", email: "alex@example.test" });
  * const issued = yield* issuer.issue({
- *   schema, attributes, operationId: crypto.randomUUID(),
- *   recipient: { tenant: "residents", email: "alex@example.test" },
+ *   schema, attributes, operationId: crypto.randomUUID(), recipient: { oobi },
  * });
  * yield* issuer.revoke(issued.operationId);
  * ```
@@ -25,12 +25,18 @@ const MAX_BODY_BYTES = 16_384;
 const REVOKE_POLL_MS = 1000;
 
 /**
- * Who a credential goes to: an account of the issuer's own tenant by its email, or by its root or
- * edge AID; or an account of another tenant by its email, which that tenant's manager must have
- * granted the issuer's root AID (a recipient grant). Without the grant, the answer is the one an
- * unknown email gets: `DiddaemonError` 404 `no_holder`.
+ * Who a credential goes to: a holder root by any OOBI of it, from any host, or by an AID the
+ * organization's agent already resolved or this host serves. No tenant or grant is involved: an
+ * issuer may issue to any identifier whose OOBI it has. An AID the agent cannot learn ends the
+ * issuance failed, asking for the holder's OOBI.
  */
-export type Recipient = { email: string } | { aid: string } | { tenant: string; email: string };
+export type Recipient = { oobi: string } | { aid: string };
+
+/** A holder found by email ({@link IssuerClient.discover}): its root AID and that root's OOBI. */
+export interface Discovered {
+  aid: string;
+  oobi: string;
+}
 
 /** The state of an issuance, or of an issued credential once a revocation of it exists. */
 export type IssuedState = "pending" | "issued" | "failed" | "revoking" | "revoked";
@@ -73,6 +79,13 @@ export class DiddaemonError extends Error {
 export interface IssuerClient {
   /** The organization's root AID. */
   readonly aid: string;
+  /**
+   * Find the root and OOBI of the holder with `email`, in the issuer's own tenant or in `tenant`,
+   * which must have granted the issuer's root AID (a recipient grant). Without the grant the
+   * answer is the one an unknown email gets: `DiddaemonError` 404 `no_holder`. Discovery is only a
+   * way to find an OOBI: issuing to it needs no grant.
+   */
+  discover(by: { email: string; tenant?: string }): Operation<Discovered>;
   /**
    * Issue a credential of the pinned `schema` with `attributes` to `recipient`. `operationId` is
    * the caller's UUID: the same id again answers the same issuance, so a retry after a lost
@@ -136,6 +149,8 @@ class SignedIssuer implements IssuerClient {
     this.#caller = caller;
   }
 
+  readonly discover: IssuerClient["discover"] = (by) =>
+    send<Discovered>(this.#caller, "/v1/issuer/recipients/discover", by);
   readonly issue: IssuerClient["issue"] = (input) => issueAs(this.#caller, input);
   readonly list: IssuerClient["list"] = () => listAs(this.#caller);
   readonly revoke: IssuerClient["revoke"] = (operationId) => revokeAs(this.#caller, operationId);

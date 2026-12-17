@@ -59,7 +59,6 @@ Deno.test({
         const to = {
           holder: holder.group,
           oobi: `${path}/oobi/${holder.group}/mailbox/${relay.aid}`,
-          agent: relay,
         };
         const unreachable = closedUrl();
         const ids = [

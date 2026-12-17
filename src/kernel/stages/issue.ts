@@ -63,25 +63,61 @@ export function pinSchema(net: Net, payload: { schema_raw: string }): void {
 }
 
 /**
- * Learn the holder group's current KEL and its route from its OOBI, and the holder's agent from
- * its controller OOBI, until `member` (the account's local member) can reach the holder: `next`
- * then, `wait` while they resolve or before the next try. Both OOBIs are resolved afresh on every
+ * Learn the holder group's current KEL and route from its OOBI, and the location of the agent that
+ * takes its messages, until `member` (the account's local member) can reach the holder: `next`
+ * then, `wait` while they resolve or before the next try. Every OOBI is resolved afresh on every
  * run: without the holder's current KEL the agent escrows the group's end-role reply and cannot
  * send to it.
+ *
+ * The holder's OOBI may come from any host. Its root's `mailbox` (else `agent`) end role names the
+ * agent the account is introduced to; when this store does not yet know where that agent listens,
+ * its controller OOBI at the location the holder's OOBI gave, `{url}/oobi/{eid}/controller`, is
+ * resolved too. A holder with neither role takes messages at its own `controller` location.
  *
  * An OOBI that resolved without a route is not final. An edge-led account is ready once custody
  * joins its root, and its browser names the CustodyAgent the root's `mailbox` only after that, so
  * until then the holder's OOBI serves the root's KEL and no end role. That, and an OOBI that failed
  * in transport, is learned again after a growing pause ({@link relearn}) until the operation's
- * deadline, which then fails it with the last reason.
+ * deadline, which then fails it with the last reason. An OOBI that resolved without the holder's
+ * key state, and a bare AID the agent never resolved, fail at once.
  */
 export function holderLearned(net: Net, work: Work, payload: Holder, member: string): Step {
   const l = net.lane;
-  const urls = [payload.oobi, payload.agent.oobi];
-  if (!work.resolving) {
-    if (work.learnAfter && net.clock.now() < work.learnAfter) return "wait";
-    for (const url of urls) beginOobi(l.oobis, url);
-    work.resolving = true;
+  const hab = l.hby.habs.get(member)!;
+  const { holder, oobi } = payload;
+  if (!oobi && !l.hby.db.getKever(holder)) {
+    throw new PermanentError(
+      `This account's agent has not resolved ${holder}: name the recipient by its OOBI`,
+    );
+  }
+  const urls = oobi ? [oobi] : [];
+  if (!resolved(net, work, urls)) return "wait";
+  if (!l.hby.db.getKever(holder)) {
+    throw new PermanentError(`The OOBI ${oobi} does not carry the key state of ${holder}`);
+  }
+  const agent = holderAgent(hab, holder);
+  if (agent && agent.eid !== holder && !located(hab, agent.eid)) {
+    if (!resolved(net, work, [...urls, `${agent.url}/oobi/${agent.eid}/controller`])) {
+      return "wait";
+    }
+  }
+  work.step = "resolved";
+  if (agent && l.runtime.postman.canReach(member, holder)) return "next";
+  relearn(net, work);
+  throw new Error("The holder is not reachable yet: its OOBI gave no route to the holder's root");
+}
+
+/**
+ * Resolve each of `urls` once in this round of learning: true once all have; false before the
+ * round's pause ends, or while one is pending, whose phase is then the step. A failure in transport
+ * or a 5xx throws after scheduling the next round; any other failure is final.
+ */
+function resolved(net: Net, work: Work, urls: readonly string[]): boolean {
+  const l = net.lane;
+  if (work.learnAfter && net.clock.now() < work.learnAfter && !work.begun?.length) return false;
+  const begun = work.begun ??= [];
+  for (const url of urls) {
+    if (!begun.includes(url)) (beginOobi(l.oobis, url), begun.push(url));
   }
   let phase = "resolved";
   for (const url of urls) {
@@ -95,19 +131,62 @@ export function holderLearned(net: Net, work: Work, payload: Holder, member: str
       relearn(net, work);
       throw new Error(`The holder's OOBI ${url} failed: ${status.reason}`);
     }
-    // Our own host refused the OOBI: it knows no such holder, and will not later.
-    throw new PermanentError(`Unknown recipient: the holder's OOBI ${status.reason}`);
+    throw new PermanentError(
+      `Unknown recipient: the holder's OOBI ${url} failed: ${status.reason}`,
+    );
   }
   work.step = phase;
-  if (phase !== "resolved") return "wait";
-  if (l.runtime.postman.canReach(member, payload.holder)) return "next";
-  relearn(net, work);
-  throw new Error("The holder is not reachable yet: its OOBI gave no route to the holder's root");
+  return phase === "resolved";
+}
+
+/**
+ * Where the holder root `holder` takes messages, as this store accepted its end roles: the agent
+ * its `mailbox` (else `agent`) role names, else the root's own `controller` location; with the
+ * http(s) URL of that location.
+ */
+export function holderAgent(hab: Hab, holder: string): { eid: string; url: string } | undefined {
+  const ends = hab.endsFor(holder);
+  for (const role of ["mailbox", "agent", "controller"]) {
+    for (const [eid, urls] of Object.entries(ends[role] ?? {})) {
+      const url = urls.https ?? urls.http;
+      if (url) return { eid, url: url.replace(/\/+$/, "") };
+    }
+  }
+}
+
+/** Whether this store knows a location `eid` itself signed. */
+function located(hab: Hab, eid: string): boolean {
+  return Object.keys(hab.endsFor(eid).controller ?? {}).length > 0;
+}
+
+/**
+ * Learn the holder, then deliver the account's introduction (the root's KEL, the agent
+ * identifier's KEL and location, and the root's `agent` end role) to the agent that takes the
+ * holder's messages ({@link holderAgent}), so the holder's answers can reach the account. `next`
+ * once it is delivered, as it is once per run; `wait` while the holder is not yet learned.
+ */
+export function* meetHolder(
+  net: Net,
+  work: Work,
+  payload: Holder & { schema_raw: string },
+  hab: Hab,
+  member: string,
+): Operation<Step> {
+  if (work.met) return "next";
+  const l = net.lane;
+  if (holderLearned(net, work, payload, member) === "wait") return "wait";
+  work.step = "introduction";
+  const agent = holderAgent(hab, payload.holder)!;
+  yield* deliver(l.runtime, member, agent.eid, introduction(l.hby, hab, net.agent.endpoint));
+  // So nothing this agent sends escrows on a schema the tenant pinned after this agent opened.
+  pinSchema(net, payload);
+  work.met = true;
+  return "next";
 }
 
 /** Learn the holder again after a pause that doubles with each try. */
 function relearn(net: Net, work: Work): void {
-  work.resolving = false;
+  work.begun = [];
   work.learnTries = (work.learnTries ?? 0) + 1;
   work.learnAfter = retryAt(net.clock.now(), work.learnTries);
 }
@@ -149,19 +228,7 @@ export function* holderGrant(net: Net, work: Work): Operation<Step> {
 function* proposeGrant(net: Net, work: Work, hab: Hab, payload: IssuePayload): Operation<Step> {
   const l = net.lane;
   const member = localGroupMember(l.hby, hab.pre).pre!;
-  if (!work.met) {
-    if (holderLearned(net, work, payload, member) === "wait") return "wait";
-    work.step = "introduction";
-    yield* deliver(
-      l.runtime,
-      member,
-      payload.agent.aid,
-      introduction(l.hby, hab, net.agent.endpoint),
-    );
-    // The tenant may have pinned the schema after this agent opened.
-    pinSchema(net, payload);
-    work.met = true;
-  }
+  if ((yield* meetHolder(net, work, payload, hab, member)) === "wait") return "wait";
   if ((yield* holderSchema(net, work, payload, hab, member)) === "wait") return "wait";
   const credential = credentialOf(l, hab, work.item.operation, payload);
   // Kept in memory so a poll that runs before keri-ts shows the Grant never proposes a second.
@@ -191,7 +258,8 @@ function* holderSchema(
   member: string,
 ): Operation<Step> {
   const l = net.lane;
-  const served = holderSchemaOobi(hab, payload.holder, payload.schema);
+  const agent = holderAgent(hab, payload.holder)!;
+  const served = `${agent.url}/oobi/${payload.schema}`;
   if (!work.schemaAsked) {
     if (work.schemaAfter && net.clock.now() < work.schemaAfter) return "wait";
     work.step = "schema";
@@ -199,7 +267,7 @@ function* holderSchema(
       cid: net.agent.endpoint.pre,
       oobi: payload.schema_oobi,
     });
-    yield* deliver(l.runtime, member, payload.agent.aid, [introduce]);
+    yield* deliver(l.runtime, member, agent.eid, [introduce]);
     beginOobi(l.oobis, served);
     work.schemaAsked = true;
   }
@@ -213,21 +281,6 @@ function* holderSchema(
     `The holder's agent has not resolved the schema ${payload.schema} from ` +
       `${payload.schema_oobi}: asked for it, the holder's agent answered ${status.reason}`,
   );
-}
-
-/**
- * The data OOBI of `said` at the agent the holder root's `mailbox` (else `agent`) end role names,
- * at the location this store accepted for it.
- */
-function holderSchemaOobi(hab: Hab, holder: string, said: string): string {
-  const ends = hab.endsFor(holder);
-  for (const role of ["mailbox", "agent"]) {
-    for (const urls of Object.values(ends[role] ?? {})) {
-      const url = urls.https ?? urls.http;
-      if (url) return `${url.replace(/\/+$/, "")}/oobi/${said}`;
-    }
-  }
-  throw new Error("The holder's OOBI gave no location for its agent");
 }
 
 function followIssuance(net: Net, work: Work, grant: string): Step {

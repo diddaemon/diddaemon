@@ -4,8 +4,8 @@
  * request exactly as the gateway does and answers as the API does:
  *
  * - the issuer signs in with the edge derived from its tenant, email and password, learns its
- *   root AID, issues to a `{ tenant, email }` recipient under its own operation id, lists, and
- *   revokes, waiting until the revocation is done;
+ *   root AID, discovers a holder of another tenant by `{ tenant, email }`, issues to the OOBI it
+ *   found under its own operation id, lists, and revokes, waiting until the revocation is done;
  * - a refusal is one `DiddaemonError` carrying the status and the service's code, an unreachable
  *   host status 0 `unreachable`, and a wrong password the gate's 401;
  * - a tenant's manager grants, reads, lists and deletes recipient grants, and pins, lists and
@@ -43,6 +43,9 @@ const login = {
 const edge = await deriveEdge(login);
 const ROOT = "E" + "r".repeat(43), HOLDER = "E" + "h".repeat(43), ISSUE_ID = crypto.randomUUID();
 const SCHEMA = "E" + "s".repeat(43);
+const HOLDER_OOBI = `${origin}/keri/custody/residents/${
+  "B" + "a".repeat(43)
+}/oobi/${HOLDER}/mailbox`;
 
 /** One signed request the stand-in host verified, with its JSON body. */
 interface Seen {
@@ -109,14 +112,17 @@ globalThis.fetch = async (input) => {
       edge: { aid: request.resource },
     });
   }
-  if (method === "POST" && path === "/v1/issuer/credentials") {
-    const body = request.body as { recipient: { tenant?: string } };
-    if (body.recipient.tenant === "nowhere") {
+  if (method === "POST" && path === "/v1/issuer/recipients/discover") {
+    const body = request.body as { tenant?: string; email: string };
+    if (body.tenant === "nowhere") {
       return json(
         { message: "No ready holder account matches the recipient.", code: "no_holder" },
         404,
       );
     }
+    return json({ aid: HOLDER, oobi: HOLDER_OOBI });
+  }
+  if (method === "POST" && path === "/v1/issuer/credentials") {
     return json({
       operation_id: ISSUE_ID,
       kind: "issue",
@@ -187,7 +193,10 @@ await run(function* () {
   assert.equal(seen.at(-1)?.tenant, "state");
   assert.equal(seen.at(-1)?.resource, edge.evidence.aid);
 
-  const recipient = { tenant: "residents", email: "alex@example.test" };
+  const found = yield* client.discover({ tenant: "residents", email: "alex@example.test" });
+  assert.deepEqual(seen.at(-1)?.body, { tenant: "residents", email: "alex@example.test" });
+  assert.deepEqual(found, { aid: HOLDER, oobi: HOLDER_OOBI });
+  const recipient = { oobi: found.oobi };
   const issued = yield* client.issue({
     schema: SCHEMA,
     recipient,
@@ -208,12 +217,7 @@ await run(function* () {
   });
 
   const refused = yield* captured(() =>
-    client.issue({
-      schema: SCHEMA,
-      recipient: { tenant: "nowhere", email: "alex@example.test" },
-      attributes: {},
-      operationId: crypto.randomUUID(),
-    })
+    client.discover({ tenant: "nowhere", email: "alex@example.test" })
   );
   assert.ok(refused instanceof DiddaemonError);
   assert.deepEqual([refused.status, refused.code], [404, "no_holder"]);

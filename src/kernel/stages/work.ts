@@ -52,8 +52,8 @@ export interface Work {
   delivered?: boolean;
   /** The issuance Grant this run proposed. */
   grant?: string;
-  /** Whether this run asked keri-ts to resolve the holder's OOBIs. */
-  resolving?: boolean;
+  /** The holder OOBIs this run asked keri-ts to resolve in its current round of learning. */
+  begun?: string[];
   /** How many times this run learned the holder again, and not before when it tries next. */
   learnTries?: number;
   learnAfter?: Date;

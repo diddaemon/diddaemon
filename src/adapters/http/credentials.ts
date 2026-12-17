@@ -3,6 +3,7 @@ import type { Caller } from "../../core/app/authenticator.ts";
 import {
   admitCredentialWork,
   credentialOperation,
+  discoverRecipient,
   issue,
   listIssued,
   readRequest,
@@ -58,6 +59,21 @@ export function* credentialRoute(
       const issuance = { schema, recipient, attributes, operationId };
       return { body: withStatusUrl(yield* issue(services, actor, issuance)), status: 202 };
     }
+    case "discoverRecipient": {
+      const actor = yield* admitCredentialWork(services, caller, "discoverRecipient");
+      const optional = "tenant" in body ? ["tenant"] : [];
+      exact(body, ["email", ...optional]);
+      const text = (field: unknown, max: number) =>
+        typeof field === "string" && field.length > 0 && field.length <= max;
+      if (!text(body.email, 320) || ("tenant" in body && !text(body.tenant, 64))) {
+        throw new HttpError(400, "Name the recipient to discover as {email} or {tenant, email}.");
+      }
+      const by = {
+        email: accountEmail(body.email),
+        ...("tenant" in body ? { tenant: body.tenant as string } : {}),
+      };
+      return { body: yield* discoverRecipient(services, actor, by) };
+    }
     case "listIssued": {
       const actor = yield* admitCredentialWork(services, caller, "listIssued");
       const credentials = yield* listIssued(services, actor);
@@ -81,8 +97,11 @@ export function* credentialRoute(
       if (typeof body.request_id !== "string" || !REQUEST_ID.test(body.request_id)) {
         throw new HttpError(400, "Provide a request_id of up to 128 URL-safe characters.");
       }
-      if (!isSaid(body.holder)) throw new HttpError(400, "Name the holder by its root AID.");
-      const ask = { schema, holder: body.holder, requestId: body.request_id };
+      // A bare root AID is the holder too.
+      const holder = isSaid(body.holder)
+        ? { aid: body.holder }
+        : recipientOf(body.holder, "holder");
+      const ask = { schema, holder, requestId: body.request_id };
       const requested = yield* requestPresentation(services, actor, ask);
       const status_url = `/v1/verifier/requests/${requested.request_id}`;
       return { body: { ...requested, status_url }, status: 202 };
@@ -127,23 +146,45 @@ function credentialAttributes(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
+/** The longest OOBI a recipient may be named by. */
+const MAX_OOBI = 2048;
+
 /**
- * A recipient, exactly one of `{email}` (an account of the caller's tenant), `{aid}` (its root or
- * an edge AID) and `{tenant, email}` (an account of another tenant, which must grant the caller).
+ * A recipient, exactly one of `{oobi}`, an http or https OOBI of the holder root, `{base}/oobi/{aid}`
+ * with an optional role and endpoint after it, from any host; and `{aid}`, an AID the account's
+ * agent already resolved or this host serves.
  */
-function recipientOf(value: unknown): Recipient {
+function recipientOf(value: unknown, what = "recipient"): Recipient {
   const invalid = () =>
-    new HttpError(400, "Name the recipient as {email}, {aid} or {tenant, email}.");
+    new HttpError(400, `Name the ${what} as {oobi}, an OOBI of its root, or {aid}.`);
   if (!value || typeof value !== "object" || Array.isArray(value)) throw invalid();
   const fields = value as Record<string, unknown>;
   const keys = Object.keys(fields).sort().join(",");
-  const text = (field: unknown, max: number) => typeof field === "string" && field.length <= max;
   if (keys === "aid" && isSaid(fields.aid)) return { aid: fields.aid };
-  if (keys === "email" && text(fields.email, 320)) return { email: accountEmail(fields.email) };
-  if (keys === "email,tenant" && text(fields.email, 320) && text(fields.tenant, 64)) {
-    return { tenant: fields.tenant as string, email: accountEmail(fields.email) };
+  if (keys !== "oobi" || typeof fields.oobi !== "string" || fields.oobi.length > MAX_OOBI) {
+    throw invalid();
   }
-  throw invalid();
+  const oobi = oobiUrl(fields.oobi);
+  if (!oobi) {
+    throw new HttpError(400, "An OOBI is an http or https URL with /oobi/{AID} in its path.");
+  }
+  return oobi;
+}
+
+/** `text` as an OOBI URL and the AID its path names after its last `/oobi/`, or undefined. */
+function oobiUrl(text: string): { oobi: URL; aid: string } | undefined {
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    return undefined;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
+  const segments = url.pathname.split("/");
+  const at = segments.lastIndexOf("oobi");
+  const aid = segments[at + 1];
+  if (at < 0 || !isSaid(aid) || segments.length > at + 4) return undefined;
+  return { oobi: url, aid };
 }
 
 function canonicalBase64(value: string): boolean {

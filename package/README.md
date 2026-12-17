@@ -40,30 +40,35 @@ Under Node, `openSession` keeps the edge secret and the seed in process memory u
 as its edge. Opening the wallet itself (`signIn`, `completeEnrollment`) needs IndexedDB.
 
 `@diddaemon/client/issuer` signs in as an organization's service-led account from its tenant, email
-and password, and issues, lists and revokes its credentials, also to an account of another tenant
-that granted the organization's root (`{ tenant, email }`). Every refusal is one `DiddaemonError`
-with the HTTP status and the service's code. Its import graph has no browser global and no `node:`
-module; `ops/check-package.mjs` checks the built package for that.
+and password, and issues, lists and revokes its credentials. It issues to any holder by an OOBI of
+the holder's root, from any host, or by an AID its agent already resolved; `discover` finds a
+holder's OOBI by email, in the organization's tenant or in another tenant that granted the
+organization's root (`{ tenant, email }`). Every refusal is one `DiddaemonError` with the HTTP
+status and the service's code. Its import graph has no browser global and no `node:` module;
+`ops/check-package.mjs` checks the built package for that.
 
 ```ts
 import { createIssuerClient } from "@diddaemon/client/issuer";
 import { run } from "effection";
 
 const issuer = await run(() => createIssuerClient({ origin, tenant, email, password }));
+const { oobi } = await run(() =>
+  issuer.discover({ tenant: "residents", email: "alex@example.test" })
+);
 const issued = await run(() =>
   issuer.issue({
     schema,
     attributes,
     operationId: crypto.randomUUID(),
-    recipient: { tenant: "residents", email: "alex@example.test" },
+    recipient: { oobi },
   })
 );
 ```
 
 The Tenancy caller's `grantRecipient`, `listRecipientGrants`, `readRecipientGrant` and
-`deleteRecipientGrant` manage which outside issuers may find the tenant's holders by email;
-`pinIssuer`, `listPinnedIssuers`, `readPinnedIssuer` and `unpinIssuer` the issuers its relying
-parties trust.
+`deleteRecipientGrant` manage which outside issuers may discover the tenant's holders by email
+(issuing to an OOBI needs no grant); `pinIssuer`, `listPinnedIssuers`, `readPinnedIssuer` and
+`unpinIssuer` the issuers its relying parties trust.
 
 ## Releasing
 

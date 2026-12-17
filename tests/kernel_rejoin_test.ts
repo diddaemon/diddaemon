@@ -21,6 +21,7 @@ import { listOffers } from "../src/client/credentials.ts";
 import type { Session } from "../src/client/session.ts";
 import {
   type Device,
+  discovered,
   enroll,
   openWorld,
   pendingGrants,
@@ -47,7 +48,7 @@ type ServiceAccount = { device: Device; group: string; lead: string };
 function* issue(serviceAccount: ServiceAccount) {
   const issued = yield* serviceAccount.device.request("/v1/issuer/credentials", {
     schema: ADDRESS,
-    recipient: { email: "holder@example.test" },
+    recipient: yield* discovered(serviceAccount.device, "holder@example.test"),
     attributes: ATTRIBUTES,
   });
   assert.equal(issued.status, 202, JSON.stringify(issued.body));

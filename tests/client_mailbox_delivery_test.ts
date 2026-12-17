@@ -22,7 +22,7 @@ import {
   verifyEmail,
 } from "../src/client/session.ts";
 import type { EmailMessage } from "../src/core/ports/mailer.ts";
-import { enroll, openWorld, SERVICE_ACCOUNT, type World } from "./helpers/kernel.ts";
+import { discovered, enroll, openWorld, SERVICE_ACCOUNT, type World } from "./helpers/kernel.ts";
 import { ATTRIBUTES } from "./helpers/relay.ts";
 import { mapStorage } from "./helpers/storage.ts";
 import { ADDRESS } from "./helpers/schemas.ts";
@@ -127,7 +127,7 @@ function* issuedTo(world: World, session: Session) {
   try {
     const issued = yield* issuer.device.request("/v1/issuer/credentials", {
       schema: ADDRESS,
-      recipient: { email: EMAIL },
+      recipient: yield* discovered(issuer.device, EMAIL),
       attributes: ATTRIBUTES,
     });
     assert.equal(issued.status, 202, JSON.stringify(issued.body));

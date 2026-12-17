@@ -460,11 +460,29 @@ export interface IssuedCredential extends Omit<CredentialOperation, "state"> {
 }
 
 /**
- * Who a credential goes to: an account of the issuer's tenant by its email, or by its root or
- * edge AID; or an account of another tenant by its email, which that tenant must have granted the
- * issuer's root (its manager's recipient grant).
+ * Who a credential goes to, or a presentation is asked of: a holder root by any OOBI of it, from
+ * any host, or by an AID the account's agent already resolved or this host serves. No tenant or
+ * grant is involved; {@link discoverRecipient} finds the OOBI of a holder by email.
  */
-export type Recipient = { email: string } | { aid: string } | { tenant: string; email: string };
+export type Recipient = { oobi: string } | { aid: string };
+
+/** A holder found by email: its root AID and the OOBI of that root. */
+export interface DiscoveredRecipient {
+  aid: string;
+  oobi: string;
+}
+
+/**
+ * Find the root and OOBI of the holder with `email`, in the issuer's own tenant or in `tenant`,
+ * which must have granted the issuer's root (its manager's recipient grant). Without the grant the
+ * answer is the one an unknown email gets: 404 `no_holder`. Issuing to the OOBI needs no grant.
+ */
+export function discoverRecipient(
+  session: Session,
+  by: { email: string; tenant?: string },
+): Promise<DiscoveredRecipient> {
+  return apiCall(session, "/v1/issuer/recipients/discover", by);
+}
 
 export interface IssueInput {
   schema: string;
@@ -595,8 +613,8 @@ export async function listIssued(session: Session): Promise<IssuedCredential[]> 
 
 export interface RequestInput {
   schema: string;
-  /** The holder's root AID. */
-  holder: string;
+  /** The holder root: its AID, or as a {@link Recipient}. */
+  holder: string | Recipient;
   /** The verifier's own id for the request, up to 128 URL-safe characters. */
   requestId: string;
 }

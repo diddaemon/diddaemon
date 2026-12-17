@@ -4,6 +4,7 @@
 // edge and presents the credential again.
 import {
   acceptCredential,
+  discoverRecipient,
   issueCredential,
   listCredentials,
   listOffers,
@@ -74,9 +75,10 @@ async function confirm(name: string, link: string) {
 
 async function issue(name: string, recipient: string) {
   const session = sessions.get(name)!;
+  const { oobi } = await discoverRecipient(session, { email: recipient });
   const started = await issueCredential(session, {
     schema: await address(session.apiBase),
-    recipient: { email: recipient },
+    recipient: { oobi },
     attributes: ATTRIBUTES,
   });
   return started.operation_id;

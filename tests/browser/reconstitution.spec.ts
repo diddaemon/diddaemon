@@ -55,7 +55,7 @@ async function holderWithCredential(browser: Browser, email: string, password: s
   const root = (await holder.getByTestId("root-aid").innerText()).trim();
   // One page shows both consoles: the issuer's and the verifier's schema choices by their ids.
   await issuer.locator("#issue-schema").selectOption({ label: IDENTITY });
-  await issuer.getByLabel("Recipient email or account identifier").fill(email);
+  await issuer.getByLabel("Recipient email, OOBI or identifier").fill(email);
   for (const [label, value] of Object.entries(PERSON)) {
     await issuer.getByLabel(label, { exact: true }).fill(value);
   }

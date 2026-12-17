@@ -280,7 +280,8 @@ answered or not in this wallet). `Session.reconciled` is whether the open wallet
 with custody since it opened (always true for a service-led account). Past an offer's or a request's
 deadline, `acceptCredential` and `presentCredential` reject at once with `ExchangeExpiredError`
 (section 8, KRAM). Issuer and verifier side (a service-led account's session; the routes need the
-capability, section 4): `issueCredential`, `revokeCredential(session, operationId)`, `listIssued`,
+capability, section 4): `discoverRecipient(session, {email, tenant?})`, `issueCredential`,
+`revokeCredential(session, operationId)`, `listIssued`,
 `requestPresentation(session, {schema, holder, requestId})`, `readPresentation(session, requestId)`,
 `verifyStored(session, presentedBase64)`. Types mirror section 4.
 
@@ -397,12 +398,13 @@ and operation id from anywhere, but nothing lets the RP change the link target.
 **Issuer routes** (an account with the `issue` capability; others get 403 `capability_required`,
 `This account does not have the issue capability.`)
 
-| Route                                     | Body                                                                                                                                                                                                                                                                                                          | Answer                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /v1/issuer/credentials`             | exactly `{schema (SAID), recipient, attributes}` and, optionally, `operation_id` (the caller's UUID). `recipient` is exactly one of `{email}`, `{aid}` (root or edge AID) of a ready holder of the tenant, or `{tenant, email}` for a holder of another tenant that granted the issuer's root (section 10.10) | 202 operation. The same `operation_id` again answers that issuance as it stands, without issuing twice; 409 `operation_id_taken` when it names another operation. 400 for a schema the tenant has not pinned, 403 `schema_not_granted` for one outside the account's own schema restriction (section 10.5); 400 for `d`/`i`/`dt` in attributes (service sets them), or attributes failing the schema (nested objects as the schema says; no extra fields). 404 `no_holder` when no ready account of the tenant with `hold` matches the recipient. |
-| `GET /v1/issuer/credentials`              |                                                                                                                                                                                                                                                                                                               | `{credentials: [operation + revocation, issued_at]}`, `state` also `revoking`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `POST /v1/issuer/credentials/{op}/revoke` | `{}`                                                                                                                                                                                                                                                                                                          | 202 operation; 404 unknown; 409 unless the credential is `issued`. Repeating returns the same operation.                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `GET /v1/credential-operations/{op}`      |                                                                                                                                                                                                                                                                                                               | One operation.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Route                                     | Body                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Answer                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /v1/issuer/credentials`             | exactly `{schema (SAID), recipient, attributes}` and, optionally, `operation_id` (the caller's UUID). `recipient` is exactly one of `{oobi}`, any http(s) OOBI of the holder root from any host (`.../oobi/{AID}` with at most two segments after it), and `{aid}`, a root AID the account's agent already resolved or a root or edge AID of a holder this host serves. Email names no recipient: find the OOBI with `POST /v1/issuer/recipients/discover` | 202 operation. The same `operation_id` again answers that issuance as it stands, without issuing twice; 409 `operation_id_taken` when it names another operation. 400 for a schema the tenant has not pinned, 403 `schema_not_granted` for one outside the account's own schema restriction (section 10.5); 400 for `d`/`i`/`dt` in attributes (service sets them), or attributes failing the schema (nested objects as the schema says; no extra fields); 400 for a recipient of another shape. A recipient the agent cannot learn ends the operation `failed` with the reason (section 8). |
+| `POST /v1/issuer/recipients/discover`     | exactly `{email}` (a holder of the caller's tenant) or `{tenant, email}` (a holder of another tenant that granted the issuer's root, section 10.10)                                                                                                                                                                                                                                                                                                        | 200 `{aid, oobi}`: the holder's root and the OOBI its CustodyAgent serves. 404 `no_holder` when no ready account with `hold` matches, and the same 404 in another tenant without its grant or for an unknown tenant. 429 `rate_limited` past 60 discoveries a minute into one other tenant.                                                                                                                                                                                                                                                                                                  |
+| `GET /v1/issuer/credentials`              |                                                                                                                                                                                                                                                                                                                                                                                                                                                            | `{credentials: [operation + revocation, issued_at]}`, `state` also `revoking`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `POST /v1/issuer/credentials/{op}/revoke` | `{}`                                                                                                                                                                                                                                                                                                                                                                                                                                                       | 202 operation; 404 unknown; 409 unless the credential is `issued`. Repeating returns the same operation.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `GET /v1/credential-operations/{op}`      |                                                                                                                                                                                                                                                                                                                                                                                                                                                            | One operation.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
 Operation:
 `{operation_id, kind: issue\|revoke, state: pending\|issued\|failed\|revoked, reason? (failed), step,
@@ -418,11 +420,11 @@ for progress and in a failure; it is not a stable enumeration (it follows keri-t
 **Verifier routes** (an account with the `verify` capability; others get 403 `capability_required`,
 `This account does not have the verify capability.`)
 
-| Route                                    | Body                                                                                                          | Answer                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /v1/verifier/requests`             | exactly `{schema, holder (root AID), request_id}`; `request_id` matches `[A-Za-z0-9_.:-]{1,128}`, your own id | 202 `{request_id, holder, schema, state: "requested", status_url}`; 409 `request_id` reused; 400/404 as above.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `GET /v1/verifier/requests/{request_id}` |                                                                                                               | `{request_id, holder, schema, state, step, reason, apply, deadline, offer, agree, result}`; `state`: `requested\|awaiting_offer\|awaiting_presentation\|verified\|failed`; `step` is what the verifier's agent last reported: keri-ts's own phase, or `delivering` (the introduction), `awaitingObserver`, `active` (the Unblind) and, once decided, `presented` (the presentation's `delivering`/`delivered`, the Unblind's `active`, ...).                                                                                                                                                                                                                                      |
-| `POST /v1/verifier/verify`               | exactly `{presented}` (canonical base64)                                                                      | `{status: valid\|revoked\|unknown\|invalid\|unavailable, reason?}`: the state the issuer's registry, read from the tenant's observer, opens to with the disclosures the verifying account kept from presentations it accepted (its own registry when it issued the credential). `unknown`: the registry's head moved past what was disclosed; request a new presentation. `unavailable`: the observer is down, stale or does not know the registry. `invalid` includes registry evidence that does not verify (duplicity above all). Answered in the request by the account's own agent (no operation; counted as the tenant's `verify` usage); 503 when the agent cannot answer. |
+| Route                                    | Body                                                                                                                                                                                                 | Answer                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /v1/verifier/requests`             | exactly `{schema, holder, request_id}`; `holder` is the holder root as a bare root AID, `{aid}` or `{oobi}` as for an issuer's recipient; `request_id` matches `[A-Za-z0-9_.:-]{1,128}`, your own id | 202 `{request_id, holder, schema, state: "requested", status_url}`; 409 `request_id` reused; 400 `holder_not_root` for an edge AID of a holder this host serves; 400/404 as above.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `GET /v1/verifier/requests/{request_id}` |                                                                                                                                                                                                      | `{request_id, holder, schema, state, step, reason, apply, deadline, offer, agree, result}`; `state`: `requested\|awaiting_offer\|awaiting_presentation\|verified\|failed`; `step` is what the verifier's agent last reported: keri-ts's own phase, or `delivering` (the introduction), `awaitingObserver`, `active` (the Unblind) and, once decided, `presented` (the presentation's `delivering`/`delivered`, the Unblind's `active`, ...).                                                                                                                                                                                                                                      |
+| `POST /v1/verifier/verify`               | exactly `{presented}` (canonical base64)                                                                                                                                                             | `{status: valid\|revoked\|unknown\|invalid\|unavailable, reason?}`: the state the issuer's registry, read from the tenant's observer, opens to with the disclosures the verifying account kept from presentations it accepted (its own registry when it issued the credential). `unknown`: the registry's head moved past what was disclosed; request a new presentation. `unavailable`: the observer is down, stale or does not know the registry. `invalid` includes registry evidence that does not verify (duplicity above all). Answered in the request by the account's own agent (no operation; counted as the tenant's `verify` usage); 503 when the agent cannot answer. |
 
 `result` (null until the holder presents):
 `{status: verified\|failed, reason, credential_state:
@@ -448,12 +450,16 @@ self-service sign-up without a signup grant holds and nothing more. The rule for
   issuer and verifier route.
 - **A schema may be restricted.** An account whose `schemas` is not null may issue and request only
   those SAIDs: 403 `schema_not_granted` otherwise; a schema the tenant has not pinned is 400.
-- **A recipient is a holder of the tenant, or of a tenant that granted the issuer.** A credential's
-  recipient (and a presentation request's holder), named `{email}` or `{aid}` (root or edge), is
-  looked up inside the caller's tenant and must be a ready account with `hold`; an account without
-  `hold` is 404 `no_holder`. A recipient `{tenant, email}` is looked up in that tenant only when it
-  granted the issuer's root (section 10.10); without the grant, for an unknown tenant and for an
-  unknown email the answer is the same 404 `no_holder`.
+- **An issuer may issue to any identifier whose OOBI it has.** A credential's recipient (and a
+  presentation request's holder) is named by an OOBI of its root, from any host, or by an AID the
+  account's agent already resolved or this host serves. No tenant, account or grant decides it: the
+  holder need not be on this host or have an account anywhere. The account's agent resolves the OOBI
+  and finds where the holder takes messages from the root's end roles: its `mailbox` (else `agent`)
+  is introduced to the account, else the root's own `controller` location takes the messages. Email
+  is only a way to discover an OOBI: `POST /v1/issuer/recipients/discover` answers a holder's root
+  and OOBI in the caller's tenant, or in another tenant only when it granted the issuer's root
+  (section 10.10); without the grant, for an unknown tenant and for an unknown email the answer is
+  the same 404 `no_holder`.
 
 **A server-side caller operates a service-led account's credentials as its edge.** The routes above
 are called with requests signed by that account's edge key; `@diddaemon/client/issuer`
@@ -537,6 +543,17 @@ restores the wallet from custody, the schemas custody's `/status` names for the 
 Grant from its mailbox before it can know the schema, so keri-ts escrows it there until `listOffers`
 resolves it. A schema the issuer route checks is an ACDC v2 schema whose attribute section `a` is a
 `oneOf` of its SAID and an object of properties; attribute fields are its string leaves.
+
+**What a holder elsewhere needs.** The issue and request stages read no table for the holder: they
+learn it from its OOBI, from any host, and find where it takes messages from its root's end roles
+and the locations its OOBI gave. A holder that is not a diddaemon account is reached when its root's
+OOBI names a `mailbox`, `agent` or `controller` endpoint that takes CESR over HTTP. Two things still
+assume a holder agent that behaves as diddaemon's does: the issuer's agent introduces the schema
+OOBI to that endpoint and waits until the endpoint serves the schema at
+`{endpoint URL}/oobi/{said}`, which keri-ts hosts and KERIA do for schemas they hold but a bare
+controller may not; and the Grant is delivered through that endpoint, which must take a `/fwd` for
+the root (a mailbox) or the Grant itself (an agent or the controller). A holder whose endpoint never
+serves the schema fails at the issuance's deadline with the schema reason above.
 `src/keri/schemas.ts` holds only the generic parsing and pinning. A tenant, `default` included, has
 no schema until its manager or the operator pins one.
 
@@ -568,14 +585,16 @@ three; `apiBase` is the diddaemon origin.
 2. **Directory:** `readDirectory(apiBase, tenant)` gives the SAIDs of the schemas the tenant's
    issuers and verifiers use, each participant's root OOBI under its own agent and its capabilities,
    and each schema's data OOBI; the holder's root AID is `AccountSummary.group`.
-3. **Issue:** issuer: `issueCredential(i, {schema, recipient: <email or root AID>, attributes})`
+3. **Issue:** issuer: `discoverRecipient(i, {email})` for the holder's `{aid, oobi}` when only its
+   email is known, then `issueCredential(i, {schema, recipient: {oobi} or {aid}, attributes})`
    (`POST /v1/issuer/credentials`), poll `listIssued` or `GET /v1/credential-operations/{op}`; state
    stays `pending` (`exchange.state: "active"`, waiting on the holder). Holder: `listOffers(h)` then
    `acceptCredential(h, offer)`; the issuer's operation turns `issued`.
-4. **Request and present:** verifier: `requestPresentation(v, {schema, holder: root, requestId})`.
-   Holder: `listRequests(h)` shows it, then `presentCredential(h, request, credential)`. Verifier
-   polls `readPresentation(v, requestId)` until `verified` (or `failed`); keep `result.presented`.
-   `failed` with no `result` and a top-level `reason` means the request itself failed (section 8).
+4. **Request and present:** verifier: `requestPresentation(v, {schema, holder, requestId})`, with
+   `holder` the root AID, `{aid}` or `{oobi}`. Holder: `listRequests(h)` shows it, then
+   `presentCredential(h, request, credential)`. Verifier polls `readPresentation(v, requestId)`
+   until `verified` (or `failed`); keep `result.presented`. `failed` with no `result` and a
+   top-level `reason` means the request itself failed (section 8).
 5. **Re-check:** `verifyStored(v, result.presented)` returns the state the issuer's registry, as the
    tenant's observer holds it, opens to with the disclosures the verifier kept: `valid` while the
    registry's head is where the presentation disclosed it, `unknown` once it moved past (a
@@ -768,21 +787,29 @@ What a caller must handle:
   account is ready before its browser names its agent the root's `mailbox`, and until then the
   holder's OOBI gives no route. The issuance or request learns the holder again after a growing
   pause, and one still without a route at its deadline fails with
-  `Gave up: the deadline {time} passed: The holder is not reachable yet: ...`. A rotation ends at
-  the deadline its opener sets: the recovery proof's expiry, or 15 minutes after a password change's
-  request; one that fails leaves the root as it was, the old password working, and custody has
-  signed nothing for it. There is no count of repeated errors. `failed` is final and answers 200
-  like any finished operation; no route retries it. The reads that show it:
-  `GET /v1/credential-operations/{op}`, `GET /v1/issuer/credentials` (`state: failed`, `reason`; a
-  failed revocation reads `failed` with `Revocation failed: ...`, and the credential's registry
-  state is then uncertain), `GET /v1/verifier/requests/{id}` (`state: failed`, top-level `reason`,
-  `result: null`; a presentation the verifier refused is `failed` with `result.reason` instead),
-  `GET /v1/operations/{id}` and the pairing read's `enrollment.reason`. What to do: stop polling,
-  show `reason`, and start over with a new call (issue again, a new `request_id`). The client
-  library's waits reject with `OperationFailedError` (`reason`): `completeEnrollment`, `signIn`,
-  `acceptCredential`, `presentCredential` (for a wallet-side exchange keri-ts ended;
-  `ExchangeExpiredError` past its deadline), and the new `waitForOperation(session, operationId)`
-  and `waitForPresentation(session, requestId)`, which poll a service-led account's routes.
+  `Gave up: the deadline {time} passed: The holder is not reachable yet: ...`. A holder OOBI that
+  does not answer, or answers 5xx, is likewise tried again until the deadline, which fails it with
+  `... The holder's OOBI {url} failed: transport-failed` (or the status). One that answers another
+  status fails at once (`Unknown recipient: the holder's OOBI {url} failed: http-404`), as do an
+  OOBI that resolves without the named AID's key state
+  (`The OOBI {url} does not carry the key state of
+  {AID}`) and a bare AID the agent never resolved
+  (`This account's agent has not resolved {AID}: name the recipient by its OOBI`). No reason quotes
+  what a fetched URL answered. A rotation ends at the deadline its opener sets: the recovery proof's
+  expiry, or 15 minutes after a password change's request; one that fails leaves the root as it was,
+  the old password working, and custody has signed nothing for it. There is no count of repeated
+  errors. `failed` is final and answers 200 like any finished operation; no route retries it. The
+  reads that show it: `GET /v1/credential-operations/{op}`, `GET /v1/issuer/credentials`
+  (`state: failed`, `reason`; a failed revocation reads `failed` with `Revocation failed: ...`, and
+  the credential's registry state is then uncertain), `GET /v1/verifier/requests/{id}`
+  (`state: failed`, top-level `reason`, `result: null`; a presentation the verifier refused is
+  `failed` with `result.reason` instead), `GET /v1/operations/{id}` and the pairing read's
+  `enrollment.reason`. What to do: stop polling, show `reason`, and start over with a new call
+  (issue again, a new `request_id`). The client library's waits reject with `OperationFailedError`
+  (`reason`): `completeEnrollment`, `signIn`, `acceptCredential`, `presentCredential` (for a
+  wallet-side exchange keri-ts ended; `ExchangeExpiredError` past its deadline), and the new
+  `waitForOperation(session, operationId)` and `waitForPresentation(session, requestId)`, which poll
+  a service-led account's routes.
 - **A failed signup is not recoverable by signing up again.** The account stays `pending` and keeps
   its email and edge key, so confirming a new signup with them is refused with 409 (the message says
   an earlier sign-up could not be completed). It leaves behind that account's CustodyAgent (a
@@ -1223,10 +1250,11 @@ The browser client changes in these ways:
   `/keri/custody/{tenant}/{AGc}/oobi/{R}/mailbox/{AGc}`. The client follows the URLs the pairing
   read and the directory give it; it builds none itself. The header is ignored on `/keri/*`: the
   path names the tenant there.
-- Credential work stays inside one tenant unless a tenant opts in: a recipient named by email, root
-  or edge is looked up in the caller's tenant, and one named `{tenant, email}` only in a tenant that
-  granted the issuer's root (otherwise 404 `no_holder`); the participants are the caller's tenant's,
-  and `learnDirectory` also resolves the directory's pinned `issuers` (section 10.10).
+- Issuing and requesting take any holder by OOBI, whatever its tenant or host. Discovery by email
+  stays inside the caller's tenant unless another tenant opts in: `{tenant, email}` is answered only
+  by a tenant that granted the issuer's root (otherwise 404 `no_holder`). The participants are the
+  caller's tenant's, and `learnDirectory` also resolves the directory's pinned `issuers` (section
+  10.10).
 
 ### 10.7 Web paths
 
@@ -1301,13 +1329,16 @@ its own password without the relying party: this flow adds a path, it does not c
 ### 10.10 Issuing to and verifying across tenants
 
 An issuer in one tenant (here `state`) may issue to a holder of another tenant (here `residents`),
-and a verifier of `residents` may decide that credential's state, when `residents` opts in twice:
+or of no tenant or host at all, by the holder's OOBI: no grant is asked. `residents` opts in only to
+two things:
 
-1. **A recipient grant** lets the issuer's root find `residents`'s holders by email. Without it, a
-   recipient `{tenant: "residents", email}` is 404 `no_holder`, the same answer as an unknown email
-   or tenant. Lookups into another tenant are limited to 60 a minute for each issuer root and
-   tenant, counted before anything is read: past it, 429 `rate_limited`, which says nothing of the
-   grant or the email.
+1. **A recipient grant** lets the issuer's root discover `residents`'s holders by email
+   (`POST /v1/issuer/recipients/discover` with `{tenant: "residents", email}`), which answers the
+   holder's root and OOBI. Without it the answer is 404 `no_holder`, the same as for an unknown
+   email or tenant. Discoveries into another tenant are limited to 60 a minute for each issuer root
+   and tenant, counted before anything is read: past it, 429 `rate_limited`, which says nothing of
+   the grant or the email. The grant guards discovery only: an issuer that has the holder's OOBI
+   from anywhere issues to it without one.
 2. **A pinned issuer** names an issuer the tenant's verifiers trust, by root AID, a display name and
    an OOBI. The tenant's observer resolves the OOBI and pulls the registrar that the issuer's own
    signed `registrar` end role names, at the https location that registrar signed. An issuer pinned
@@ -1355,18 +1386,22 @@ A root enrolled on a host with no HTTPS source (or before this build) names no r
 verifiers elsewhere cannot follow it; it needs a new enrolment.
 
 **Issuing from a server.** `@diddaemon/client/issuer` signs in as a service-led account from its
-tenant, email and password and issues, lists and revokes:
+tenant, email and password and discovers, issues, lists and revokes. Discovery and issuing are two
+calls: issue to an OOBI you hold, or discover one by email first.
 
 ```ts
 import { createIssuerClient, DiddaemonError } from "@diddaemon/client/issuer";
 
 const issuer = await run(() => createIssuerClient({ origin, tenant: "state", email, password }));
+const { oobi } = await run(() =>
+  issuer.discover({ tenant: "residents", email: "alex@example.test" })
+);
 await run(() =>
   issuer.issue({
     schema,
     attributes,
     operationId: crypto.randomUUID(), // reuse it on a retry
-    recipient: { tenant: "residents", email: "alex@example.test" },
+    recipient: { oobi },
   })
 );
 await run(() => issuer.revoke(operationId)); // returns once the revocation is done

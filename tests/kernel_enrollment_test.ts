@@ -33,6 +33,7 @@ import {
   authorAsEdge,
   authorRotation,
   custodySeed,
+  discovered,
   enroll,
   gatewayRow,
   obtainSeed,
@@ -654,7 +655,7 @@ Deno.test({
         const holderAccountHab = holder.hby.habs.get(holderAccount.group)!;
         const issued = yield* serviceAccount.device.request("/v1/issuer/credentials", {
           schema: ADDRESS,
-          recipient: { email: "holder@example.test" },
+          recipient: yield* discovered(serviceAccount.device, "holder@example.test"),
           attributes: ADDRESS_ATTRIBUTES,
         });
         assert.equal(issued.status, 202, JSON.stringify(issued.body));

@@ -447,7 +447,7 @@ export function* openWorld(
 export function* openIssuance(
   world: World,
   issuer: { account: string; group: string },
-  holder: Pick<IssuePayload, "holder" | "oobi" | "agent">,
+  holder: Pick<IssuePayload, "holder" | "oobi">,
   attributes: Record<string, unknown>,
   schemaOobi?: string,
 ): Operation<string> {
@@ -478,6 +478,23 @@ export function* openIssuance(
   return id;
 }
 
+/**
+ * The recipient `email` names in `tenant` (by default the device's own), as the issuer finds it:
+ * discovered through the discovery route, then named by its OOBI.
+ */
+export function* discovered(
+  device: Pick<Device, "request">,
+  email: string,
+  tenant?: string,
+): Operation<{ oobi: string }> {
+  const found = yield* device.request("/v1/issuer/recipients/discover", {
+    email,
+    ...(tenant ? { tenant } : {}),
+  });
+  assert.equal(found.status, 200, JSON.stringify(found.body));
+  return { oobi: found.body.oobi };
+}
+
 /** The address schema's data OOBI at the issuer's own agent, as the issue route writes it. */
 function* issuerSchemaOobi(world: World, root: string): Operation<string> {
   const [row] = yield* call(() =>
@@ -485,41 +502,6 @@ function* issuerSchemaOobi(world: World, root: string): Operation<string> {
       FROM role_agents r JOIN accounts a USING(account_id) WHERE r.role='agent' AND a.aid=${root}`
   );
   return `${world.origin}/keri/agent/${row.tenant}/${row.aid}/oobi/${ADDRESS}`;
-}
-
-/**
- * Open a verifier's request of `verifier`'s as the request route writes it, with what its agent
- * needs in the payload, and the delivery the gateway's stage sends the agent role. Returns
- * the operation's id.
- */
-export function* openRequest(
-  world: World,
-  verifier: { account: string; group: string },
-  holder: Pick<IssuePayload, "holder" | "oobi" | "agent">,
-  requestId: string,
-): Operation<string> {
-  const id = crypto.randomUUID();
-  const members = yield* call(() =>
-    world.sql<{ role: Member["role"]; aid: string }[]>`
-      SELECT role, aid FROM account_members WHERE account_id=${verifier.account} ORDER BY position`
-  );
-  yield* call(() =>
-    openOperationOn(world.sql, {
-      id,
-      kind: "request",
-      account: verifier.account,
-      payload: {
-        schema: ADDRESS,
-        schema_raw: bytesToBase64(address.raw),
-        root: verifier.group,
-        members: members.map(({ role, aid }) => ({ role, aid })),
-        ...holder,
-        request_id: requestId,
-      },
-      deadline: credentialDeadline(new Date()),
-    })
-  );
-  return id;
 }
 
 export type World = ReturnType<typeof openWorld> extends Operation<infer W> ? W : never;

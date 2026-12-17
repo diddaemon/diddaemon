@@ -160,16 +160,15 @@ export class PostgresCredentialQuery implements CredentialQuery {
   }
 
   async recipient(
-    tenant: string,
-    by: { email: string } | { aid: string },
+    by: { tenant: string; email: string } | { aid: string },
   ): Promise<RecipientAccount | undefined> {
     const [row] = "email" in by
       ? await this.sql<RecipientAccount[]>`SELECT a.aid, a.status, a.capabilities
         FROM accounts a JOIN profiles p USING(account_id)
-        WHERE p.tenant=${tenant} AND p.email=${by.email}`
+        WHERE p.tenant=${by.tenant} AND p.email=${by.email}`
       : await this.sql<RecipientAccount[]>`SELECT a.aid, a.status, a.capabilities
-        FROM accounts a WHERE a.tenant=${tenant} AND (a.aid=${by.aid}
-        OR a.account_id=(SELECT account_id FROM edge_associations WHERE edge_aid=${by.aid}))`;
+        FROM accounts a WHERE a.aid=${by.aid}
+        OR a.account_id=(SELECT account_id FROM edge_associations WHERE edge_aid=${by.aid})`;
     return row && { aid: row.aid, status: row.status, capabilities: row.capabilities };
   }
 

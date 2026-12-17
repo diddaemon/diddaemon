@@ -68,7 +68,7 @@ function observerSources(world: World): string[] {
 
 Deno.test({
   ...options,
-  name: "a state issuer issues by email to a default holder with a grant, and a default verifier " +
+  name: "a state issuer issues by OOBI to a default holder with no grant, and a default verifier " +
     "decides issued then revoked from the issuer's own registrar role; unpinned it is unavailable",
   fn: async () => {
     await run(function* () {
@@ -87,26 +87,39 @@ Deno.test({
       }, "state");
       assert.ok(named?.allowed, "the issuer's root names its registrar");
 
-      const issueRoute = (email: string, tenant = "default") =>
+      const discover = (email: string, tenant = "default") =>
+        issuer.device.request("/v1/issuer/recipients/discover", { tenant, email });
+      const issueRoute = (recipient: Record<string, string>) =>
         issuer.device.request("/v1/issuer/credentials", {
           schema: ADDRESS,
-          recipient: { tenant, email },
+          recipient,
           attributes: ATTRIBUTES,
         });
       let refusal: { status: number; body: unknown } | undefined;
       const lane = yield* receiveCredential(world, issuer, {
         tenant: "state",
-        *issue() {
-          // Without the grant: the same refusal as an email no one holds, or a tenant that is not.
-          refusal = yield* issueRoute(HOLDER);
-          const unknown = yield* issueRoute("nobody@example.test");
-          const nowhere = yield* issueRoute(HOLDER, "nowhere");
+        *issue(group, holderOobi) {
+          // Email names no recipient: it is only a way to discover one.
+          const byEmail = yield* issueRoute({ tenant: "default", email: HOLDER });
+          assert.equal(byEmail.status, 400, JSON.stringify(byEmail.body));
+          // Without the tenant's grant, discovery answers as for an email no one holds, or a
+          // tenant that is not.
+          refusal = yield* discover(HOLDER);
+          const unknown = yield* discover("nobody@example.test");
+          const nowhere = yield* discover(HOLDER, "nowhere");
           assert.equal(refusal.status, 404, JSON.stringify(refusal.body));
           assert.deepEqual(refusal.body, unknown.body);
           assert.deepEqual(refusal.body, nowhere.body);
+          // With the grant it names the holder's root and OOBI.
           yield* writing(world.sql, (s) => s.tenants.putRecipientGrant("default", issuer.group));
-          const issued = yield* issueRoute(HOLDER);
+          const found = yield* discover(HOLDER);
+          assert.equal(found.status, 200, JSON.stringify(found.body));
+          assert.deepEqual(found.body, { aid: group, oobi: holderOobi });
+          yield* writing(world.sql, (s) => s.tenants.deleteRecipientGrant("default", issuer.group));
+          // Issuing needs no grant and no tenant: the holder's OOBI is enough.
+          const issued = yield* issueRoute({ oobi: holderOobi });
           assert.equal(issued.status, 202, JSON.stringify(issued.body));
+          assert.equal(issued.body.credential.holder, group);
           return issued.body.operation_id as string;
         },
       });
@@ -261,11 +274,10 @@ Deno.test({
       const issuer = yield* enroll(world, "service", ISSUER, "state");
       const lane = yield* receiveCredential(world, issuer, {
         tenant: "state",
-        *issue() {
-          yield* writing(world.sql, (s) => s.tenants.putRecipientGrant("default", issuer.group));
+        *issue(_group, holderOobi) {
           const issued = yield* issuer.device.request("/v1/issuer/credentials", {
             schema: ADDRESS,
-            recipient: { tenant: "default", email: HOLDER },
+            recipient: { oobi: holderOobi },
             attributes: ATTRIBUTES,
           });
           assert.equal(issued.status, 202, JSON.stringify(issued.body));
@@ -329,13 +341,12 @@ Deno.test({
       const issuer = yield* enroll(world, "service", ISSUER, "state");
       const lane = yield* receiveCredential(world, issuer, {
         tenant: "state",
-        *issue() {
+        *issue(_group, holderOobi) {
           // The holder's CustodyAgent and edge are open; only now does `state` add the schema.
           yield* writing(world.sql, (s) => s.tenants.pin("state", "membership", membership));
-          yield* writing(world.sql, (s) => s.tenants.putRecipientGrant("default", issuer.group));
           const issued = yield* issuer.device.request("/v1/issuer/credentials", {
             schema: membership.said,
-            recipient: { tenant: "default", email: HOLDER },
+            recipient: { oobi: holderOobi },
             attributes: { memberName: "Alex" },
           });
           assert.equal(issued.status, 202, JSON.stringify(issued.body));

@@ -34,7 +34,7 @@ export interface SignupGrant extends AccountProfile {
   readonly email: string;
 }
 
-/** A tenant's grant to an issuer, by its root AID, to find the tenant's holders by email. */
+/** A tenant's grant to an issuer, by its root AID, to discover the tenant's holders by email. */
 export interface RecipientGrant {
   readonly issuerAid: string;
   readonly grantedAt: Date;

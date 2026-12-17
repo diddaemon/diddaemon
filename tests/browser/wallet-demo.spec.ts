@@ -95,7 +95,7 @@ test("an issuer issues, a holder accepts and shares, a verifier verifies and re-
   await expect(holder.getByRole("heading", { name: /Issue credentials|Verify/ })).toHaveCount(0);
 
   await issuer.getByLabel("Credential", { exact: true }).selectOption({ label: IDENTITY });
-  await issuer.getByLabel("Recipient email or account identifier").fill(holderEmail);
+  await issuer.getByLabel("Recipient email, OOBI or identifier").fill(holderEmail);
   for (const [label, value] of Object.entries(PERSON)) {
     await issuer.getByLabel(label, { exact: true }).fill(value);
   }

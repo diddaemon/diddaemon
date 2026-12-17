@@ -316,7 +316,7 @@ function rows(fixture: Awaited<ReturnType<typeof world>>["value"]): Row[] {
   const issue = (
     schema: string,
     attributes: unknown,
-    recipient: Record<string, string> = { email: emailOf("hold") },
+    recipient: Record<string, string> = { aid: signers.hold.root },
   ) =>
   () => ({
     schema,
@@ -766,27 +766,38 @@ function rows(fixture: Awaited<ReturnType<typeof world>>["value"]): Row[] {
       expect: credential("issue", [202]),
     },
     {
-      name: "recipient lookup: an account that does not hold",
+      name: "recipient by email: email only discovers, it names no recipient",
       method: "POST",
       path: "/v1/issuer/credentials",
-      body: issue(ADDRESS, ADDRESS_ATTRIBUTES, { email: emailOf("verify") }),
+      body: issue(ADDRESS, ADDRESS_ATTRIBUTES, { email: emailOf("hold") }),
+      expect: credential("issue", [400]),
+    },
+    {
+      name: "discovery: a ready holder of the caller's tenant",
+      method: "POST",
+      path: "/v1/issuer/recipients/discover",
+      body: () => ({ email: emailOf("hold") }),
+      expect: credential("issue", [200]),
+    },
+    {
+      name: "discovery: an account that does not hold",
+      method: "POST",
+      path: "/v1/issuer/recipients/discover",
+      body: () => ({ email: emailOf("verify") }),
       expect: credential("issue", [404, "no_holder"]),
     },
     {
-      name: "(a) recipient lookup: another tenant's holder",
+      name: "(a) discovery: another tenant's holder",
       method: "POST",
-      path: "/v1/issuer/credentials",
-      body: issue(ADDRESS, ADDRESS_ATTRIBUTES, { email: "rival-holder@example.test" }),
+      path: "/v1/issuer/recipients/discover",
+      body: () => ({ email: "rival-holder@example.test" }),
       expect: credential("issue", [404, "no_holder"]),
     },
     {
-      name: "(a) recipient lookup: another tenant's holder in a tenant that granted nothing",
+      name: "(a) discovery: another tenant's holder in a tenant that granted nothing",
       method: "POST",
-      path: "/v1/issuer/credentials",
-      body: issue(ADDRESS, ADDRESS_ATTRIBUTES, {
-        tenant: "rival",
-        email: "rival-holder@example.test",
-      }),
+      path: "/v1/issuer/recipients/discover",
+      body: () => ({ tenant: "rival", email: "rival-holder@example.test" }),
       expect: credential("issue", [404, "no_holder"]),
     },
     {
@@ -974,10 +985,13 @@ Deno.test({
       );
 
       await t.step(
-        "(h) a lookup into another tenant needs its grant, and refuses as an unknown email does",
+        "(h) discovery into another tenant needs its grant and refuses as an unknown email " +
+          "does; issuing to the OOBI it found needs no grant",
         async () => {
           // The issuer and verifier ("issue" is (g)'s, whose issuances it lists).
           const ISSUER = "issue+verify";
+          const discover = (by: Record<string, string>, as: Caller = ISSUER) =>
+            send(as, "POST", "/v1/issuer/recipients/discover", by);
           const issueTo = (recipient: Record<string, string>) =>
             send(ISSUER, "POST", "/v1/issuer/credentials", {
               schema: ADDRESS,
@@ -987,10 +1001,10 @@ Deno.test({
           const holder = { tenant: "rival", email: "rival-holder@example.test" };
           const unknown = { tenant: "rival", email: "nobody@example.test" };
           const noTenant = { tenant: "nowhere", email: "rival-holder@example.test" };
-          const ungranted = await issueTo(holder);
+          const ungranted = await discover(holder);
           assert.equal(ungranted.status, 404);
           for (const other of [unknown, noTenant]) {
-            const refused = await issueTo(other);
+            const refused = await discover(other);
             assert.deepEqual([refused.status, refused.body], [404, ungranted.body]);
           }
           const grantPath = `/v1/tenants/rival/recipient-grants/${signers[ISSUER].root}`;
@@ -1003,31 +1017,33 @@ Deno.test({
               g.issuer_aid === signers[ISSUER].root
             ),
           );
-          const issued = await issueTo(holder);
-          assert.equal(issued.status, 202, JSON.stringify(issued.body));
+          const found = await discover(holder);
+          assert.equal(found.status, 200, JSON.stringify(found.body));
+          assert.match(found.body.oobi, new RegExp(`/oobi/${found.body.aid}/mailbox/`));
           // Another issuer of acme was not granted.
-          const other = await send("issue", "POST", "/v1/issuer/credentials", {
-            schema: ADDRESS,
-            recipient: holder,
-            attributes: ADDRESS_ATTRIBUTES,
-          });
+          const other = await discover(holder, "issue");
           assert.deepEqual([other.status, other.body], [404, ungranted.body]);
           // Granted, an unknown email still answers the same.
-          assert.deepEqual((await issueTo(unknown)).body, ungranted.body);
+          assert.deepEqual((await discover(unknown)).body, ungranted.body);
           const removed = await send("rival", "DELETE", grantPath);
           assert.deepEqual(removed.body, { issuer_aid: signers[ISSUER].root, deleted: true });
-          assert.deepEqual((await issueTo(holder)).body, ungranted.body);
-          // Lookups into rival are limited, granted or not; the limit names no email.
+          assert.deepEqual((await discover(holder)).body, ungranted.body);
+          // The OOBI is enough to issue: no grant, and nothing pinned by the holder's tenant.
+          const issued = await issueTo({ oobi: found.body.oobi });
+          assert.equal(issued.status, 202, JSON.stringify(issued.body));
+          assert.equal(issued.body.credential.holder, found.body.aid);
+          // Discoveries into rival are limited, granted or not; the limit names no email.
           let limited;
           for (let i = 0; i < 70 && !limited; i++) {
-            const answer = await issueTo(i % 2 ? holder : unknown);
+            const answer = await discover(i % 2 ? holder : unknown);
             if (answer.status === 429) limited = answer;
             else assert.equal(answer.status, 404);
           }
           assert.equal(limited?.body.code, "rate_limited");
           // The issuer's own tenant is not limited by it.
-          const own = await issueTo({ email: emailOf("hold") });
-          assert.equal(own.status, 202, JSON.stringify(own.body));
+          const own = await discover({ email: emailOf("hold") });
+          assert.equal(own.status, 200, JSON.stringify(own.body));
+          assert.equal((await issueTo({ oobi: own.body.oobi })).status, 202);
         },
       );
 
@@ -1037,7 +1053,7 @@ Deno.test({
           const issue = () =>
             send("issue", "POST", "/v1/issuer/credentials", {
               schema: ADDRESS,
-              recipient: { email: emailOf("hold") },
+              recipient: { aid: signers.hold.root },
               attributes: ADDRESS_ATTRIBUTES,
             });
           const issued = await issue();

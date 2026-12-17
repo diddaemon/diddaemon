@@ -30,6 +30,7 @@ import {
 import type { EmailMessage } from "../src/core/ports/mailer.ts";
 import {
   adoptRoot,
+  discovered,
   enroll,
   meetAgent,
   obtainSeed,
@@ -52,8 +53,8 @@ const PASSWORD = "correct horse battery staple";
 type Account = ReturnType<typeof enroll> extends Operation<infer A> ? A : never;
 
 /**
- * Tenant `state` with its issuer, granted by `default` and pinned there by the root OOBI its own
- * directory gives, and a verifier of `default`.
+ * Tenant `state` with its issuer, granted discovery by `default` and pinned there by the root OOBI
+ * its own directory gives, and a verifier of `default`.
  */
 function* openTenants(world: World) {
   yield* call(() => world.sql`INSERT INTO tenants(name,title) VALUES('state','State')`);
@@ -111,11 +112,11 @@ function* clientHolder(world: World, email: string) {
 }
 type Holder = ReturnType<typeof clientHolder> extends Operation<infer H> ? H : never;
 
-/** The issuer issues to `email` of `default`; the operation id. */
+/** The issuer discovers `email` of `default` and issues to its OOBI; the operation id. */
 function* issue(issuer: Account, email: string) {
   const issued = yield* issuer.device.request("/v1/issuer/credentials", {
     schema: ADDRESS,
-    recipient: { tenant: "default", email },
+    recipient: yield* discovered(issuer.device, email, "default"),
     attributes: ATTRIBUTES,
   });
   assert.equal(issued.status, 202, JSON.stringify(issued.body));

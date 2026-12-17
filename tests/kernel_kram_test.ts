@@ -47,6 +47,7 @@ import { SERVER_KRAM } from "../src/keri/kram.ts";
 import { ADDRESS } from "./helpers/schemas.ts";
 import { useShiftedTime } from "./fixtures/time.ts";
 import {
+  discovered,
   enroll,
   openWorld,
   pendingGrants,
@@ -158,7 +159,7 @@ function* offer(lane: Lane) {
   const { serviceAccount, holder, hab } = lane;
   const issued = yield* serviceAccount.device.request("/v1/issuer/credentials", {
     schema: ADDRESS,
-    recipient: { email: "holder@example.test" },
+    recipient: yield* discovered(serviceAccount.device, "holder@example.test"),
     attributes: ATTRIBUTES,
   });
   assert.equal(issued.status, 202, JSON.stringify(issued.body));

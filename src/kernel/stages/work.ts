@@ -61,11 +61,6 @@ export interface Work {
   learnAfter?: Date;
   /** Whether this run learned the holder, delivered the introduction and pinned the schema. */
   met?: boolean;
-  /** Whether this run introduced the schema to the holder's agent and asks whether it holds it. */
-  schemaAsked?: boolean;
-  /** How many times the holder's agent did not serve the schema yet, and not before when next. */
-  schemaTries?: number;
-  schemaAfter?: Date;
   /** The request's Apply this run proposed, so a poll before keri-ts shows it never makes two. */
   apply?: string;
   /** The request's Agree this run proposed. */

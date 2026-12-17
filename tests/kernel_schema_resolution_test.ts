@@ -1,12 +1,12 @@
 /**
  * The holder's agent resolves the schema of a credential by the OOBI the issuer's agent introduces,
- * and keri-ts pins the bytes only when they are the SAID's. An issuance whose schema OOBI serves
- * other bytes, or cannot be fetched, never sends its Grant: the issuer's agent asks again after a
- * growing pause and the operation fails at its deadline, saying why.
+ * and keri-ts pins the bytes only when they are the SAID's. The issuer's agent sends the Grant
+ * whether or not the holder resolves the schema; a holder that never does leaves it unanswered, and
+ * the issuance ends at the Grant's own exchange deadline with keri-ts's reason.
  */
 import { strict as assert } from "node:assert";
 import { call, run, scoped } from "effection";
-import { CREDENTIAL_BUDGET_MS } from "../src/kernel/operations.ts";
+import { timestampMicros } from "keri-ts/runtime";
 import {
   enroll,
   openIssuance,
@@ -17,6 +17,7 @@ import {
 } from "./helpers/kernel.ts";
 import { ATTRIBUTES, poll } from "./helpers/relay.ts";
 import { ADDRESS, address } from "./helpers/schemas.ts";
+import { useShiftedTime } from "./fixtures/time.ts";
 
 const options = { sanitizeOps: false, sanitizeResources: false };
 
@@ -44,10 +45,11 @@ function closedUrl(): string {
 
 Deno.test({
   ...options,
-  name: "tampered schema bytes are refused and an unreachable schema OOBI fails the issuance at " +
-    "its deadline with the reason",
+  name: "tampered schema bytes are refused, and an issuance whose schema the holder never " +
+    "resolves ends at its exchange deadline as expired",
   fn: async () => {
     await run(function* () {
+      const time = yield* useShiftedTime();
       const world = yield* openWorld();
       const issuer = yield* enroll(world, "service");
       const holder = yield* enroll(world, "edge");
@@ -80,26 +82,30 @@ Deno.test({
           assert.equal(custody.hby.db.eoobi.get(unreachable)?.state, "transport-failed");
           assert.ok(!custody.hby.db.schema.get(ADDRESS), "no bytes were pinned");
         });
-        // The issuer's agent found the schema missing at the holder's agent, and says so.
-        yield* untilAsync(async () => {
-          const rows = await world.sql<{ last_error: string | null }[]>`SELECT last_error
-            FROM operations WHERE id IN ${world.sql(ids)}`;
-          return rows.every((row) => row.last_error?.includes("has not resolved the schema"));
-        }, "the issuer's agent to report the missing schema");
-        world.deadlines.advance(CREDENTIAL_BUDGET_MS);
+        // The Grants went out regardless; each issuance waits on the holder until the Grant's own
+        // exchange deadline, and keri-ts ends it there.
+        const deadlines: number[] = [];
+        for (const id of ids) {
+          const open = yield* poll(
+            () => issuer.device.request(`/v1/credential-operations/${id}`),
+            (r) => !!r.body.exchange?.deadline,
+            "the Grant's exchange deadline",
+          );
+          assert.equal(open.body.state, "pending", JSON.stringify(open.body));
+          deadlines.push(Number(timestampMicros(open.body.exchange.deadline)! / 1000n));
+        }
+        time.set(Math.max(...deadlines));
         for (const id of ids) {
           const failed = yield* poll(
             () => issuer.device.request(`/v1/credential-operations/${id}`),
             (r) => r.body.state !== "pending",
-            "the issuance to fail at its deadline",
+            "the issuance to end at its exchange deadline",
             30_000,
           );
           assert.equal(failed.body.state, "failed", JSON.stringify(failed.body));
-          assert.match(
+          assert.equal(
             failed.body.reason,
-            new RegExp(
-              `deadline .* passed: The holder's agent has not resolved the schema ${ADDRESS}`,
-            ),
+            "Issuance expired: The selected Grant reached its original exchange deadline",
           );
         }
       } finally {

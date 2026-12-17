@@ -528,14 +528,14 @@ them.
 A wallet or agent that has resolved a credential's schema handles that credential; resolving is
 fetching the schema by its data OOBI and checking the bytes against the SAID, which keri-ts does.
 Before the Grant, the issuer's agent introduces the schema's data OOBI at its own agent,
-`{agent URL}/oobi/{said}`, to the holder's agent in a `/introduce` reply its endpoint signs, as it
-introduces itself; the holder's agent resolves it. The issuer's agent then resolves the same schema
-at the holder's agent, `{holder agent URL}/oobi/{said}`, at the location the holder's OOBI gave, and
-sends the Grant only once the holder's agent serves those bytes, so the holder verifies the Grant at
-once and never escrows it on a missing schema. Until then it introduces and asks again after a
-growing pause (250 ms, doubling to 30 s), and the issuance fails at its deadline with the reason
-(`The holder's agent has not resolved the schema {said} from {oobi}: ...`); bytes that are not the
-SAID's are refused by the holder's agent and pinned nowhere. A CustodyAgent pins no tenant list. The
+`{agent URL}/oobi/{said}`, to the agent that takes the holder's messages in a `/introduce` reply its
+endpoint signs, as it introduces itself, and then sends the Grant along the same route. It sets no
+condition on the holder's side: whoever has resolved a holder's OOBI may send it a Grant, and the
+holder resolves the schema itself. Because the introduction goes first, the holder normally holds
+the schema before the Grant arrives; a Grant that arrives first waits in keri-ts's missing-schema
+escrow until the holder resolves it. Bytes that are not the SAID's are refused by the holder and
+pinned nowhere. A holder that never resolves the schema never answers the Grant, and keri-ts ends
+the issuance as expired at the Grant's exchange deadline. A CustodyAgent pins no tenant list. The
 browser wallet resolves from the account's own agent, `{agent path}/oobi/{said}`: the schema of each
 Grant that waits in keri-ts's missing-schema escrow when it lists offers, and, when a fresh browser
 restores the wallet from custody, the schemas custody's `/status` names for the credentials it holds
@@ -547,13 +547,11 @@ resolves it. A schema the issuer route checks is an ACDC v2 schema whose attribu
 **What a holder elsewhere needs.** The issue and request stages read no table for the holder: they
 learn it from its OOBI, from any host, and find where it takes messages from its root's end roles
 and the locations its OOBI gave. A holder that is not a diddaemon account is reached when its root's
-OOBI names a `mailbox`, `agent` or `controller` endpoint that takes CESR over HTTP. Two things still
-assume a holder agent that behaves as diddaemon's does: the issuer's agent introduces the schema
-OOBI to that endpoint and waits until the endpoint serves the schema at
-`{endpoint URL}/oobi/{said}`, which keri-ts hosts and KERIA do for schemas they hold but a bare
-controller may not; and the Grant is delivered through that endpoint, which must take a `/fwd` for
-the root (a mailbox) or the Grant itself (an agent or the controller). A holder whose endpoint never
-serves the schema fails at the issuance's deadline with the schema reason above.
+OOBI names a `mailbox`, `agent` or `controller` endpoint that takes CESR over HTTP. The Grant is
+delivered through that endpoint, which must take a `/fwd` for the root (a mailbox) or the Grant
+itself (an agent or the controller). Nothing is asked of the endpoint beyond that: it need not serve
+the schema (`tests/kernel_outside_holder_test.ts` issues to a plain keri-ts controller that serves
+none). The holder needs KRAM on, as keri-ts requires for the DH key exchange of an issuance.
 `src/keri/schemas.ts` holds only the generic parsing and pinning. A tenant, `default` included, has
 no schema until its manager or the operator pins one.
 

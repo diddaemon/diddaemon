@@ -52,6 +52,8 @@ export interface Work {
   rotationAfter?: number;
   /** A rotation: whether this run delivered the signed rotation to custody. */
   delivered?: boolean;
+  /** The credential this issuance makes, once its registry exists. */
+  credential?: SerderACDC;
   /** The issuance Grant this run proposed. */
   grant?: string;
   /** The holder OOBIs this run asked keri-ts to resolve in its current round of learning. */

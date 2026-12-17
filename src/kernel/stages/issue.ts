@@ -31,6 +31,15 @@ import type { Net, Step, Work } from "./work.ts";
 
 const payloadOf = (work: Work) => work.item.payload as IssuePayload;
 
+/**
+ * The credential this issuance makes, computed once per run and kept on `work`: its SAID takes a
+ * whole ACDC compaction, and the stage and its reports read it on every poll. Call it only once
+ * the issuance's registry exists.
+ */
+function issuedCredential(net: Net, work: Work, hab: Hab, payload: IssuePayload) {
+  return work.credential ??= credentialOf(net.lane, hab, work.item.operation, payload);
+}
+
 /** The registry an issuance makes for its one credential, if it exists in this keystore. */
 export function issuanceRegistry(net: Net, work: Work) {
   return net.lane.acdc.registryByName(registryName(work.item.operation));
@@ -207,7 +216,7 @@ export function* holderGrant(net: Net, work: Work): Operation<Step> {
   const l = net.lane;
   const payload = payloadOf(work);
   const hab = rootHab(net, payload.root);
-  const credential = credentialOf(l, hab, work.item.operation, payload);
+  const credential = issuedCredential(net, work, hab, payload);
   // The issuer's own Grant stays in escrow (`epse`) until the holder answers it, so a rerun looks
   // there too: in `exns` alone it would find none and author a second Grant.
   const found = work.grant ?? exchange(
@@ -255,7 +264,7 @@ function* proposeGrant(net: Net, work: Work, hab: Hab, payload: IssuePayload): O
       yield* deliver(l.runtime, member, other, [...keyState(l.hby, endpoint.pre), introduce]);
     }
   }
-  const credential = credentialOf(l, hab, work.item.operation, payload);
+  const credential = issuedCredential(net, work, hab, payload);
   // Kept in memory so a poll that runs before keri-ts shows the Grant never proposes a second.
   work.grant = (yield* proposeGroupIssuance(l.ops.issuance, {
     credential,
@@ -297,7 +306,7 @@ export function issueEvidence(
   const registry = issuanceRegistry(net, work);
   const hab = l.hby.habs.get(payload.root);
   if (!registry?.regk || !hab) return { outcome: {}, settled: false };
-  const credential = credentialOf(l, hab, work.item.operation, payload);
+  const credential = issuedCredential(net, work, hab, payload);
   // keri-ts drops an expired Grant from its escrows, so the one this run held is kept.
   const grant = work.grant ?? exchange(
     l,

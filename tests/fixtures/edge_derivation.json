@@ -1,0 +1,34 @@
+{
+  "reference": {
+    "keripyCommit": "2b19fa875d8c803c613087102db51b9e07124588",
+    "keripyBranch": "kentbull/keripy v2-spec",
+    "protocol": "KERI 2.0",
+    "argon2": "Homebrew libargon2"
+  },
+  "input": {
+    "tenant": "default",
+    "email": "\tExample.User+did@Example.COM ",
+    "canonicalEmail": "example.user+did@example.com",
+    "password": "  Correct Horse e\u0301 Battery Staple  ",
+    "normalizedPassword": "  Correct Horse \u00e9 Battery Staple  "
+  },
+  "framingHex": "0000001c6469646461656d6f6e2f656467652d64657269766174696f6e2f76320000000764656661756c740000001c6578616d706c652e757365722b646964406578616d706c652e636f6d",
+  "publicSaltHex": "10cb9b29f292dead65f350ea98dee084",
+  "derivedSecretHex": "3962b86c06bc461ae17177f75b685b53",
+  "paths": {
+    "current": "diddaemon/edge/v1/00"
+  },
+  "currentSeedHex": "e6e4c6af040228f6a68f5fcc3b50245f2df0229ef33d946c70e9fb54ec9951a5",
+  "rawPublicKeyHex": "a87b3a8cf12e6fdc11da63f66f0d31ddaac1c82bd3f2388a39bfa80805fbde2b",
+  "nontransferable": {
+    "aid": "BKh7OozxLm_cEdpj9m8NMd2qwcgr0_I4ijm_qAgF-94r",
+    "key": "BKh7OozxLm_cEdpj9m8NMd2qwcgr0_I4ijm_qAgF-94r",
+    "eventBase64": "eyJ2IjoiS0VSSUNBQUNBQUpTT05BQURfLiIsInQiOiJpY3AiLCJkIjoiRUZaVDZDcW5tTm56Wm1MRGVnYjVkNzdGNUxycnRBY08xSlJxaVFhVk5FQUkiLCJpIjoiQktoN09venhMbV9jRWRwajltOE5NZDJxd2NncjBfSTRpam1fcUFnRi05NHIiLCJzIjoiMCIsImt0IjoiMSIsImsiOlsiQktoN09venhMbV9jRWRwajltOE5NZDJxd2NncjBfSTRpam1fcUFnRi05NHIiXSwibnQiOiIwIiwibiI6W10sImJ0IjoiMCIsImIiOltdLCJjIjpbXSwiYSI6W119",
+    "wireBase64": "eyJ2IjoiS0VSSUNBQUNBQUpTT05BQURfLiIsInQiOiJpY3AiLCJkIjoiRUZaVDZDcW5tTm56Wm1MRGVnYjVkNzdGNUxycnRBY08xSlJxaVFhVk5FQUkiLCJpIjoiQktoN09venhMbV9jRWRwajltOE5NZDJxd2NncjBfSTRpam1fcUFnRi05NHIiLCJzIjoiMCIsImt0IjoiMSIsImsiOlsiQktoN09venhMbV9jRWRwajltOE5NZDJxd2NncjBfSTRpam1fcUFnRi05NHIiXSwibnQiOiIwIiwibiI6W10sImJ0IjoiMCIsImIiOltdLCJjIjpbXSwiYSI6W119LUtBV0FBQUJWM0FNUkh4Y3NKOGxnVXk5T0pqWXN4OFpScEVWUnhCbWwzMjc2M25VWkw0Q1B1aThFZlItdWVnR2Z1LW1sT2JfbkR3NUwzQi01SkJ5TDhablpvMFA="
+  },
+  "otherTenant": {
+    "tenant": "acme",
+    "publicSaltHex": "95948f895790018e0a6b2a49d94fb5ba",
+    "key": "BK-AxjkD3B67OmB60HPNA4xx3g2z9NzgKTygx2636hLg"
+  }
+}

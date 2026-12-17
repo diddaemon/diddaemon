@@ -1,0 +1,28 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "paths": { "cesr": ["../node_modules/cesr-ts"] },
+    "strict": true,
+    "skipLibCheck": true,
+    "rewriteRelativeImportExtensions": true,
+    "declaration": true,
+    "sourceMap": true,
+    "inlineSources": true,
+    "rootDir": "../src",
+    "outDir": "dist"
+  },
+  "files": [
+    "../src/client/credentials.ts",
+    "../src/client/device-store.ts",
+    "../src/client/edge-evidence.ts",
+    "../src/client/edge.ts",
+    "../src/client/email.ts",
+    "../src/client/session.ts",
+    "../src/signing/http.ts",
+    "../src/tenancy/client.ts",
+    "../src/tenancy/name.ts"
+  ]
+}

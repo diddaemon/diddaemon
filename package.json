@@ -1,0 +1,32 @@
+{
+  "name": "diddaemon-web",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "dev:web": "vite --config web/vite.config.ts",
+    "build:web": "tsc --project web/tsconfig.json && vite build --config web/vite.config.ts",
+    "test:browser": "node node_modules/@playwright/test/cli.js test tests/browser/signup-demo.spec.ts tests/browser/iam-demo.spec.ts tests/browser/wallet-demo.spec.ts tests/browser/second-origin.spec.ts tests/browser/api-wait.spec.ts tests/browser/password-change.spec.ts tests/browser/forgot-password.spec.ts tests/browser/manager-rotation.spec.ts tests/browser/reconstitution.spec.ts tests/browser/landing.spec.ts",
+    "check:browser": "tsc --project tests/browser/tsconfig.check.json"
+  },
+  "dependencies": {
+    "@keri-ts/hosting": "2.2.11",
+    "@keri-ts/wallet": "2.2.11",
+    "@noble/hashes": "2.4.0",
+    "cesr-ts": "2.2.1",
+    "effection": "3.6.0",
+    "keri-ts": "2.2.11",
+    "react": "19.2.8",
+    "react-dom": "19.2.8"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.62.1",
+    "@types/node": "25.9.6",
+    "@types/react": "19.2.18",
+    "@types/react-dom": "19.2.7",
+    "@vitejs/plugin-react": "6.1.1",
+    "typescript": "7.0.2",
+    "vite": "8.2.2"
+  }
+}

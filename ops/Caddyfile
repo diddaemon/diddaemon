@@ -1,0 +1,62 @@
+{
+	admin off
+}
+
+# DIDDAEMON_SITE is the host name Caddy serves and gets a certificate for. The upstream is
+# overridable so ops/test-caddy.sh can run this very file against a local container.
+(app) {
+	reverse_proxy {$DIDDAEMON_UPSTREAM:app:8000} {
+		# Mailbox polls are server-sent event streams that stay open: forward every chunk at once.
+		flush_interval -1
+	}
+}
+
+# Every site sends these; the app adds its CSP and cache rules to the responses it makes.
+(headers) {
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		X-Frame-Options DENY
+		-Server
+	}
+}
+
+{$DIDDAEMON_SITE} {
+	import headers
+
+	# The internal surface is for the app's own processes on loopback. The app refuses an unsigned
+	# request there anyway; this keeps it off the internet as well.
+	@internal path /internal/* /identity
+	handle @internal {
+		respond 404
+	}
+
+	# KERI traffic: /keri/agent/{tenant}/{AID}, /keri/custody/{tenant}/{AID} and each tenant's
+	# registrar and observer at /keri/registry/{tenant}/..., passed to the app unchanged. CESR is not compressible and a mailbox poll is a stream that stays open, so
+	# there is no encode here. Caddy sets no response timeout and the default idle timeout is far
+	# longer than a poll; the app, not the proxy, decides how long a stream lives.
+	handle /keri/* {
+		request_body {
+			max_size 1MB
+		}
+		import app
+	}
+
+	# The signed API. The app enforces each route's own limit (16 KiB); this ceiling is the
+	# proxy's own bound.
+	handle /v1/* {
+		encode zstd gzip
+		request_body {
+			max_size 1MB
+		}
+		import app
+	}
+
+	handle {
+		encode zstd gzip
+		request_body {
+			max_size 1MB
+		}
+		import app
+	}
+}

@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="color-scheme" content="light dark" />
+    <title>diddaemon: your identity, made simple</title>
+    <meta name="description" content="Sign up with an email and a password. Collect credentials from the issuers you deal with, and share them only when you choose." />
+    <link rel="canonical" href="https://diddaemon.com/" />
+    <meta property="og:title" content="diddaemon: your identity, made simple" />
+    <meta property="og:description" content="Sign up with an email and a password. Collect credentials from the issuers you deal with, and share them only when you choose." />
+    <meta property="og:url" content="https://diddaemon.com/" />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary" />
+    <link rel="icon" type="image/svg+xml" href="/src/theme/favicon.svg" />
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="/src/theme/fonts/uncial-antiqua-latin-400-normal.woff2" />
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="/src/theme/fonts/alegreya-sans-latin-400-normal.woff2" />
+    <link rel="stylesheet" href="./landing.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="site-header">
+      <a class="wordmark" href="/">
+        <svg class="mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path class="mark-stone" d="M9,29V12a7,7 0 0 1 14,0V29Z"/><path class="mark-cut" d="M16,8V26M16,13H11M16,19H11"/></svg>
+        <span>diddaemon</span>
+      </a>
+      <a class="header-link" href="https://app.diddaemon.com/login">Sign in</a>
+    </header>
+    <main id="main">
+      <section class="hero" aria-labelledby="hero-title">
+        <div class="hero-text">
+          <p class="eyebrow">Digital identity and credentials wallet</p>
+          <h1 id="hero-title">Your identity, made simple.</h1>
+          <p class="lede">Sign up with an email and a password. Collect credentials from the issuers you deal with, and share them only when you choose.</p>
+          {{OGHAM}}
+          <div class="actions">
+            <a class="button" href="https://app.diddaemon.com/signup">Create your identity</a>
+            <p class="signin">Already have an identity? <a href="https://app.diddaemon.com/login">Sign in</a></p>
+          </div>
+          <p class="small">No app to install. Works in your browser. Development preview: features may change.</p>
+        </div>
+        {{SCENE}}
+      </section>
+
+      <div class="plait" aria-hidden="true"></div>
+      <section class="steps" aria-labelledby="steps-title">
+        <h2 id="steps-title">How it works</h2>
+        <ol>
+          <li>
+            <div class="glyph">{{TREE_B}}<span>beith · birch</span></div>
+            <h3>Create</h3>
+            <p>Sign up with your email and a password. We set it up while you wait.</p>
+          </li>
+          <li>
+            <div class="glyph">{{TREE_L}}<span>luis · rowan</span></div>
+            <h3>Receive</h3>
+            <p>Issuers offer credentials to your wallet. You decide which ones to accept.</p>
+          </li>
+          <li>
+            <div class="glyph">{{TREE_F}}<span>fearn · alder</span></div>
+            <h3>Share</h3>
+            <p>When someone asks for proof, you see exactly what they want and choose whether to share it.</p>
+          </li>
+        </ol>
+      </section>
+      <div class="plait" aria-hidden="true"></div>
+
+      <section class="privacy" aria-labelledby="privacy-title">
+        <h2 id="privacy-title">Private by design</h2>
+        <p>Your password never leaves your device. It unlocks a key that only you hold, and every credential is shared by your choice, one request at a time.</p>
+      </section>
+
+      <section class="closing" aria-labelledby="closing-title">
+        <h2 id="closing-title">Make your mark.</h2>
+        <a class="button" href="https://app.diddaemon.com/signup">Create your identity</a>
+      </section>
+    </main>
+    <footer class="site-footer">
+      {{RUNES}}
+      <p>The carved marks spell “diddaemon” in Ogham and in runes.</p>
+      <p>Built on KERI open standards.</p>
+      <nav aria-label="Footer">
+        <a href="https://app.diddaemon.com/signup">Create your identity</a>
+        <a href="https://app.diddaemon.com/login">Sign in</a>
+      </nav>
+    </footer>
+  </body>
+</html>

@@ -1,0 +1,262 @@
+@import "./theme/tokens.css";
+@import "./theme/fonts.css";
+
+:root {
+  font-family: var(--font-body);
+  color: var(--ink);
+  background: var(--bg);
+  font-synthesis: none;
+  font-size: 17px;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+}
+a {
+  color: var(--accent);
+  text-underline-offset: 3px;
+}
+header {
+  max-width: 1120px;
+  margin: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 28px 32px;
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--font-display);
+  font-size: 25px;
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 1;
+  text-decoration: none;
+  color: var(--ink);
+}
+.brand svg {
+  width: 28px;
+  height: 28px;
+  flex: none;
+}
+.brand-stone {
+  fill: var(--accent);
+}
+.brand-cut {
+  fill: none;
+  stroke: var(--surface);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+.badge {
+  font-size: 12px;
+  padding: 7px 11px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  color: var(--ink-soft);
+}
+main {
+  padding: 42px 20px 30px;
+}
+.card {
+  max-width: 488px;
+  margin: auto;
+  padding: 40px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+}
+.account {
+  max-width: 650px;
+}
+.eyebrow {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  color: var(--ink-soft);
+}
+h1 {
+  font-family: var(--font-serif);
+  font-weight: 700;
+  font-size: clamp(28px, 6.5vw, 38px);
+  line-height: 1.17;
+  letter-spacing: -.01em;
+  margin: 19px 0 16px;
+}
+h2 {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+p {
+  line-height: 1.6;
+  color: var(--ink-soft);
+}
+form {
+  margin-top: 26px;
+}
+label {
+  display: block;
+  font-size: 14px;
+  font-weight: 500;
+  margin: 19px 0 8px;
+}
+input,
+select,
+textarea {
+  display: block;
+  width: 100%;
+  font: inherit;
+  color: inherit;
+  padding: 13px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  background: var(--surface);
+}
+textarea {
+  min-height: 105px;
+  resize: vertical;
+}
+button,
+.button {
+  display: block;
+  width: 100%;
+  border: 0;
+  border-radius: 9px;
+  padding: 14px 18px;
+  margin-top: 24px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font: inherit;
+  font-weight: 700;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+  min-height: 48px;
+}
+button:hover,
+.button:hover {
+  background: var(--accent-hover);
+}
+button:disabled {
+  opacity: .58;
+  cursor: wait;
+}
+.quiet {
+  background: transparent;
+  color: var(--accent);
+  border: 1px solid var(--line-strong);
+}
+.quiet:hover {
+  background: var(--accent-wash);
+}
+.hint {
+  font-size: 12px;
+  margin: 8px 0;
+}
+.custody {
+  font-size: 12px;
+  background: var(--surface-2);
+  padding: 14px;
+  border-radius: 8px;
+  margin-top: 24px;
+}
+.footlink {
+  font-size: 13px;
+  margin-top: 24px;
+}
+.footlink span {
+  display: block;
+  margin-top: 14px;
+}
+.footer {
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 24px;
+}
+.error {
+  background: var(--bad-bg);
+  color: var(--bad-fg);
+  padding: 12px;
+  border-radius: 8px;
+}
+.notice {
+  background: var(--ok-bg);
+  color: var(--ok-fg);
+  padding: 12px;
+  border-radius: 8px;
+}
+.identity-state {
+  display: flex;
+  gap: 16px;
+  background: var(--surface-2);
+  padding: 20px;
+  border-radius: 12px;
+  margin: 24px 0;
+}
+.identity-state > span {
+  color: var(--accent);
+  font-size: 25px;
+}
+.identity-state p {
+  font-size: 13px;
+  margin: 6px 0 0;
+}
+.email {
+  overflow-wrap: anywhere;
+}
+details {
+  margin: 20px 0;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  font-size: 13px;
+}
+summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-weight: 700;
+}
+code,
+pre {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  font-size: 12px;
+}
+pre {
+  max-height: 280px;
+  overflow: auto;
+}
+.muted {
+  font-size: 13px;
+  color: var(--muted);
+}
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+@media (max-width:520px) {
+  header {
+    padding: 20px;
+  }
+  .brand {
+    font-size: 22px;
+  }
+  .badge {
+    font-size: 12px;
+  }
+  main {
+    padding: 16px 16px;
+  }
+  .card {
+    padding: 27px 24px;
+  }
+}

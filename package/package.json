@@ -1,0 +1,62 @@
+{
+  "name": "@diddaemon/client",
+  "version": "0.4.0",
+  "description": "DIDDaemon's browser client, request signing and Tenancy API caller",
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/diddaemon/diddaemon#readme",
+  "bugs": { "url": "https://github.com/diddaemon/diddaemon/issues" },
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/diddaemon/diddaemon.git",
+    "directory": "package"
+  },
+  "publishConfig": { "access": "public" },
+  "sideEffects": false,
+  "files": ["dist", "README.md"],
+  "exports": {
+    "./session": {
+      "types": "./dist/client/session.d.ts",
+      "default": "./dist/client/session.js"
+    },
+    "./credentials": {
+      "types": "./dist/client/credentials.d.ts",
+      "default": "./dist/client/credentials.js"
+    },
+    "./device-store": {
+      "types": "./dist/client/device-store.d.ts",
+      "default": "./dist/client/device-store.js"
+    },
+    "./edge": {
+      "types": "./dist/client/edge.d.ts",
+      "default": "./dist/client/edge.js"
+    },
+    "./edge-evidence": {
+      "types": "./dist/client/edge-evidence.d.ts",
+      "default": "./dist/client/edge-evidence.js"
+    },
+    "./email": {
+      "types": "./dist/client/email.d.ts",
+      "default": "./dist/client/email.js"
+    },
+    "./signing/http": {
+      "types": "./dist/signing/http.d.ts",
+      "default": "./dist/signing/http.js"
+    },
+    "./tenancy/client": {
+      "types": "./dist/tenancy/client.d.ts",
+      "default": "./dist/tenancy/client.js"
+    },
+    "./tenancy/name": {
+      "types": "./dist/tenancy/name.d.ts",
+      "default": "./dist/tenancy/name.js"
+    }
+  },
+  "dependencies": {
+    "@keri-ts/wallet": "2.2.11",
+    "@noble/hashes": "2.4.0",
+    "cesr-ts": "2.2.1",
+    "effection": "3.6.0",
+    "keri-ts": "2.2.11"
+  }
+}

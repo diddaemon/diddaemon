@@ -1,0 +1,83 @@
+/* Shared colour, type and scene tokens for the app (web/src/style.css) and the landing page
+   (web/landing/landing.css). Text pairs meet 4.5:1 in both themes; --gold is decoration only. */
+:root {
+  color-scheme: light dark;
+  --bg: #f3f1e7;
+  --surface: #fffdf6;
+  --surface-2: #eef0e4;
+  --ink: #14261f;
+  --ink-soft: #44574c;
+  --muted: #55685c;
+  --line: #d6d8c8;
+  --line-strong: #73887b;
+  --accent: #1f5c45;
+  --accent-hover: #17483a;
+  --on-accent: #ffffff;
+  --accent-wash: #e4efe6;
+  --gold: #b8862b;
+  --focus: #8a5d0c;
+  --ok-bg: #dff2e4;
+  --ok-fg: #17513b;
+  --wait-bg: #fff3d6;
+  --wait-fg: #7a5200;
+  --info-bg: #e3eefb;
+  --info-fg: #1d4f8c;
+  --bad-bg: #fff1ed;
+  --bad-fg: #842f1f;
+  --shadow: 0 24px 64px rgb(40 79 50 / .09);
+  --shadow-soft: 0 6px 20px rgb(40 79 50 / .06);
+  /* Scene: dawn. */
+  --sky-top: #dfe9e2;
+  --sky-bottom: #f6ead2;
+  --orb: #f2b84b;
+  --ridge-1: #b9cdc2;
+  --ridge-2: #8fb0a0;
+  --ridge-3: #5d8a76;
+  --ridge-4: #3a6b56;
+  --pine: #12291f;
+  --mist: rgb(255 255 255 / .55);
+  /* Type. */
+  --font-display: "Uncial Antiqua", "Alegreya", ui-serif, Georgia, serif;
+  --font-serif: "Alegreya", ui-serif, Georgia, serif;
+  --font-body: "Alegreya Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0e1915;
+    --surface: #16261f;
+    --surface-2: #1c3027;
+    --ink: #ece7d6;
+    --ink-soft: #b4bfae;
+    --muted: #9aa894;
+    --line: #33483e;
+    --line-strong: #6b8577;
+    --accent: #7fc7a0;
+    --accent-hover: #9bd6b5;
+    --on-accent: #0b1712;
+    --accent-wash: #1f382d;
+    --gold: #e0b354;
+    --focus: #e0b354;
+    --ok-bg: #17382a;
+    --ok-fg: #a6e0bd;
+    --wait-bg: #3d3012;
+    --wait-fg: #f0cf86;
+    --info-bg: #162f48;
+    --info-fg: #a9cdf5;
+    --bad-bg: #45201a;
+    --bad-fg: #f5b5a7;
+    --shadow: 0 24px 64px rgb(0 0 0 / .45);
+    --shadow-soft: 0 6px 20px rgb(0 0 0 / .3);
+    /* Scene: dusk under the moon. */
+    --sky-top: #0b1620;
+    --sky-bottom: #1d3a37;
+    --orb: #f1ead2;
+    --ridge-1: #35584f;
+    --ridge-2: #284840;
+    --ridge-3: #1b352d;
+    --ridge-4: #11231d;
+    --pine: #060d0a;
+    --mist: rgb(190 220 205 / .16);
+  }
+}

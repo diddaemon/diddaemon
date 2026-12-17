@@ -1,0 +1,17 @@
+.git
+.env
+**/.env*
+**/*.pem
+**/*.key
+**/node_modules
+**/.deno-cache
+coverage
+test-results
+playwright-report
+web/dist
+data
+.ci
+ops/*.env
+.idea
+
+.data

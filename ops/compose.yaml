@@ -1,0 +1,109 @@
+# A single-host deployment. Set these in a `.env` file beside this one (see docs/self-hosting.md):
+#   DIDDAEMON_SITE       the host name of the service, for example diddaemon.example.org
+#   POSTGRES_PASSWORD    a long random password of hex digits (`openssl rand -hex 32`)
+#   DIDDAEMON_IMAGE      the image to run (default diddaemon:local, built from the Dockerfile)
+name: diddaemon
+services:
+  app:
+    image: ${DIDDAEMON_IMAGE:-diddaemon:local}
+    restart: unless-stopped
+    init: true
+    env_file: ${DIDDAEMON_APP_ENV_FILE:-./app.env}
+    environment:
+      HOST: 0.0.0.0
+      PORT: "8000"
+      DIDDAEMON_DATA_DIR: /var/lib/diddaemon
+      # In the volume beside the keystores it keys, so one backup and one wipe cover both.
+      DIDDAEMON_SECRET_FILE: /var/lib/diddaemon/runtime-secrets.json
+      PUBLIC_ORIGIN: https://${DIDDAEMON_SITE:?Set DIDDAEMON_SITE to the service host name}
+      DATABASE_URL: postgres://diddaemon:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/diddaemon
+      # Each LMDB environment maps this many bytes (keri-ts reads it for every environment).
+      # An open agent has six, so the 10 GiB default would map 60 GiB per agent.
+      KERI_LMDB_MAP_SIZE: "268435456"
+      # One custody process. It holds about 250 open agents within the event-loop lag bar. Running
+      # a second custody process was left out on purpose: the model stays simple, and capacity is
+      # not a design goal until a measured need says otherwise. Custody listens on loopback 8102,
+      # beside the registry (8100) and agent (8101) roles; overlapping role ports stop startup.
+      # The three role processes each get their own database login (role_agent, role_custody,
+      # role_registry: a private schema each, no privilege on the app's tables), which the app
+      # creates at start; none receives DATABASE_URL, and what a role needs of the app arrives in
+      # a request or a signed read of its internal surface.
+    volumes:
+      - protocol_data:/var/lib/diddaemon
+    networks: [edge, database]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=128m"]
+    # An open agent holds about 31 file descriptors.
+    ulimits:
+      nofile: { soft: 65536, hard: 65536 }
+    # Six Deno processes (the supervisor, the billing worker, the agent role, the custody role
+    # and the registry role, plus `deno task`). Measured under the browser suite with ten accounts,
+    # roughly 1 GiB peak memory and 37 threads steady (90 at start-up; pids_limit counts threads).
+    # Keystores open on demand and close when idle. Raise the
+    # limits before they pass two thirds of use.
+    mem_limit: 3g
+    cpus: 2.0
+    pids_limit: 256
+    # The supervisor stops its children in parallel, each closing its open keystores.
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/readyz"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 20s
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+  postgres:
+    image: postgres:17-bookworm@sha256:051f7b7b3abdd564d5d1bd1e8c4b9c1b6e77087d1dd22020ede611c096a272e0
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: diddaemon
+      POSTGRES_USER: diddaemon
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes: ["postgres_data:/var/lib/postgresql/data"]
+    networks: [database]
+    mem_limit: 1g
+    cpus: 1.0
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U diddaemon -d diddaemon"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+  caddy:
+    image: caddy:2-alpine@sha256:5f5c8640aae01df9654968d946d8f1a56c497f1dd5c5cda4cf95ab7c14d58648
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      DIDDAEMON_SITE: ${DIDDAEMON_SITE:?Set DIDDAEMON_SITE to the service host name}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [edge]
+    mem_limit: 256m
+    cpus: 0.5
+    depends_on:
+      app:
+        condition: service_healthy
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+networks:
+  edge: {}
+  database:
+    internal: true
+volumes:
+  protocol_data: {}
+  postgres_data: {}
+  caddy_data: {}
+  caddy_config: {}

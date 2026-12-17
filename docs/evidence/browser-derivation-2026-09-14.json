@@ -1,0 +1,367 @@
+{
+  "environment": {
+    "platform": "linux arm64 7.0.12-linuxkit",
+    "cpuModel": "unknown",
+    "logicalCpuCount": 8,
+    "hostVisibleMemoryBytes": 10416910336,
+    "cgroupMemoryMax": "max",
+    "cgroupCpuMax": "max 100000",
+    "chromium": "Chromium 151.0.7922.34",
+    "playwright": "1.62.1",
+    "node": "v25.9.0",
+    "bundleBytes": 952116,
+    "bundleSha256": "e363f7f7ed28b2fad1ead5bd91d85216fb2a5cc172bb22354a53d1a81612aa12",
+    "edgeSourceSha256": "acdb48b7fe1c462697c70637390a9807c98635bee29e44a92f9abdb777af8bf4",
+    "profile": {
+      "outer": {
+        "version": 19,
+        "memoryKiB": 65536,
+        "passes": 3,
+        "lanes": 4,
+        "bytes": 16
+      },
+      "inner": {
+        "tier": "low",
+        "temp": false
+      },
+      "input": {
+        "email": "\tExample.User+did@Example.COM ",
+        "canonicalEmail": "example.user+did@example.com",
+        "password": "  Correct Horse e\u0301 Battery Staple  ",
+        "normalizedPassword": "  Correct Horse \u00e9 Battery Staple  "
+      }
+    },
+    "container": "diddaemon-edge-browser-debug",
+    "containerImage": "sha256:f44ff89a79669230bc57555b9faa79ee30a6beff76111dd9bb701959003574bc",
+    "concurrentLoad": "The native/SQL full suite was running concurrently in the same Docker Desktop Linux VM; this is observed shared-VM load, not an idle benchmark."
+  },
+  "method": {
+    "fixture": "tests/fixtures/edge_derivation.json",
+    "bundle": "Vite 8.2.2 minified production ES bundle of src/client/edge.ts, served over a test-owned loopback HTTP listener with script-src self and wasm-unsafe-eval.",
+    "timing": "performance.now immediately around deriveEdge after bundle load; each sample launched a fresh headless Chromium browser and renderer.",
+    "rendererMemory": "The active renderer was the renderer with the greatest CDP SystemInfo CPU-time increase. /proc/<pid>/status VmHWM was read before and after derivation. After is the full renderer-process high-water RSS since process start; the reported increase is the observed HWM increase during the derivation interval.",
+    "cdpHeap": "Runtime.getHeapUsage was sampled before and after only. It is a JS/embedder endpoint snapshot, not peak memory.",
+    "bounds": "Renderer VmHWM excludes the browser, GPU, network, and other utility processes. The shared-VM concurrent suite means timings are not controlled comparisons or a production SLA.",
+    "outputCheck": "Every B and E AID exactly matched the independent fixture. Each browser was closed and every observed renderer PID disappeared before the next sample."
+  },
+  "summary": {
+    "nontransferable": {
+      "milliseconds": {
+        "min": 932.9900000002235,
+        "median": 938.8849999997765,
+        "max": 939.2999999988824
+      },
+      "rendererVmHwmKiB": {
+        "min": 266612,
+        "median": 266820,
+        "max": 267020
+      },
+      "rendererVmHwmIncreaseKiB": {
+        "min": 135728,
+        "median": 135996,
+        "max": 136004
+      },
+      "cdpHeapUsedAfterBytes": {
+        "min": 5247708,
+        "median": 5259640,
+        "max": 5298944
+      }
+    },
+    "transferable": {
+      "milliseconds": {
+        "min": 1088.394999999553,
+        "median": 1090.9949999991804,
+        "max": 1111.535000000149
+      },
+      "rendererVmHwmKiB": {
+        "min": 266872,
+        "median": 266976,
+        "max": 267308
+      },
+      "rendererVmHwmIncreaseKiB": {
+        "min": 135604,
+        "median": 135648,
+        "max": 136460
+      },
+      "cdpHeapUsedAfterBytes": {
+        "min": 5571364,
+        "median": 5591028,
+        "max": 5728660
+      }
+    }
+  },
+  "samples": [
+    {
+      "type": "nontransferable",
+      "sample": 1,
+      "milliseconds": 938.8849999997765,
+      "aid": "BNNdiQN7iKKSh1mifa4U6fO7vbGPgATcKE2Egt3QpJ-8",
+      "renderer": {
+        "pid": 620,
+        "rendererCount": 2,
+        "cpuDeltaSeconds": 1,
+        "before": {
+          "VmHWMKiB": 130884,
+          "VmRSSKiB": 130056,
+          "VmPeakKiB": 1518733136,
+          "VmSizeKiB": 1518006176,
+          "RssAnonKiB": 33936,
+          "RssFileKiB": 96120,
+          "threads": 14
+        },
+        "after": {
+          "VmHWMKiB": 266612,
+          "VmRSSKiB": 206420,
+          "VmPeakKiB": 1518733136,
+          "VmSizeKiB": 1518014432,
+          "RssAnonKiB": 105788,
+          "RssFileKiB": 100632,
+          "threads": 15
+        },
+        "vmHwmIncreaseKiB": 135728
+      },
+      "cdpHeapEndpoints": {
+        "before": {
+          "usedSize": 3080776,
+          "totalSize": 6205440,
+          "embedderHeapUsedSize": 1386728,
+          "backingStorageSize": 1250003
+        },
+        "after": {
+          "usedSize": 5259640,
+          "totalSize": 13283328,
+          "embedderHeapUsedSize": 668912,
+          "backingStorageSize": 1259449
+        }
+      }
+    },
+    {
+      "type": "nontransferable",
+      "sample": 2,
+      "milliseconds": 932.9900000002235,
+      "aid": "BNNdiQN7iKKSh1mifa4U6fO7vbGPgATcKE2Egt3QpJ-8",
+      "renderer": {
+        "pid": 732,
+        "rendererCount": 2,
+        "cpuDeltaSeconds": 0.9900000000000001,
+        "before": {
+          "VmHWMKiB": 130816,
+          "VmRSSKiB": 130368,
+          "VmPeakKiB": 1518733136,
+          "VmSizeKiB": 1518006176,
+          "RssAnonKiB": 34000,
+          "RssFileKiB": 96368,
+          "threads": 14
+        },
+        "after": {
+          "VmHWMKiB": 266820,
+          "VmRSSKiB": 206972,
+          "VmPeakKiB": 1518733136,
+          "VmSizeKiB": 1518006176,
+          "RssAnonKiB": 106124,
+          "RssFileKiB": 100848,
+          "threads": 14
+        },
+        "vmHwmIncreaseKiB": 136004
+      },
+      "cdpHeapEndpoints": {
+        "before": {
+          "usedSize": 3056548,
+          "totalSize": 5943296,
+          "embedderHeapUsedSize": 1386728,
+          "backingStorageSize": 1250003
+        },
+        "after": {
+          "usedSize": 5298944,
+          "totalSize": 13283328,
+          "embedderHeapUsedSize": 668896,
+          "backingStorageSize": 1259449
+        }
+      }
+    },
+    {
+      "type": "nontransferable",
+      "sample": 3,
+      "milliseconds": 939.2999999988824,
+      "aid": "BNNdiQN7iKKSh1mifa4U6fO7vbGPgATcKE2Egt3QpJ-8",
+      "renderer": {
+        "pid": 843,
+        "rendererCount": 2,
+        "cpuDeltaSeconds": 1,
+        "before": {
+          "VmHWMKiB": 131024,
+          "VmRSSKiB": 130452,
+          "VmPeakKiB": 1518733132,
+          "VmSizeKiB": 1518006172,
+          "RssAnonKiB": 34004,
+          "RssFileKiB": 96448,
+          "threads": 14
+        },
+        "after": {
+          "VmHWMKiB": 267020,
+          "VmRSSKiB": 206944,
+          "VmPeakKiB": 1518733132,
+          "VmSizeKiB": 1518014428,
+          "RssAnonKiB": 106016,
+          "RssFileKiB": 100928,
+          "threads": 15
+        },
+        "vmHwmIncreaseKiB": 135996
+      },
+      "cdpHeapEndpoints": {
+        "before": {
+          "usedSize": 3074508,
+          "totalSize": 5943296,
+          "embedderHeapUsedSize": 1386728,
+          "backingStorageSize": 1250003
+        },
+        "after": {
+          "usedSize": 5247708,
+          "totalSize": 13021184,
+          "embedderHeapUsedSize": 668568,
+          "backingStorageSize": 1259449
+        }
+      }
+    },
+    {
+      "type": "transferable",
+      "sample": 1,
+      "milliseconds": 1090.9949999991804,
+      "aid": "ENNP0HKimoH2x_XAadENfOHZPCtfX-DNX9SdIZKs5QBE",
+      "renderer": {
+        "pid": 954,
+        "rendererCount": 2,
+        "cpuDeltaSeconds": 1.15,
+        "before": {
+          "VmHWMKiB": 131268,
+          "VmRSSKiB": 130364,
+          "VmPeakKiB": 1518733136,
+          "VmSizeKiB": 1518006176,
+          "RssAnonKiB": 33928,
+          "RssFileKiB": 96436,
+          "threads": 14
+        },
+        "after": {
+          "VmHWMKiB": 266872,
+          "VmRSSKiB": 207304,
+          "VmPeakKiB": 1518733136,
+          "VmSizeKiB": 1518006176,
+          "RssAnonKiB": 106388,
+          "RssFileKiB": 100916,
+          "threads": 14
+        },
+        "vmHwmIncreaseKiB": 135604
+      },
+      "cdpHeapEndpoints": {
+        "before": {
+          "usedSize": 3082692,
+          "totalSize": 5943296,
+          "embedderHeapUsedSize": 1386728,
+          "backingStorageSize": 1250003
+        },
+        "after": {
+          "usedSize": 5728660,
+          "totalSize": 13545472,
+          "embedderHeapUsedSize": 669144,
+          "backingStorageSize": 1256004
+        }
+      }
+    },
+    {
+      "type": "transferable",
+      "sample": 2,
+      "milliseconds": 1088.394999999553,
+      "aid": "ENNP0HKimoH2x_XAadENfOHZPCtfX-DNX9SdIZKs5QBE",
+      "renderer": {
+        "pid": 1066,
+        "rendererCount": 2,
+        "cpuDeltaSeconds": 1.14,
+        "before": {
+          "VmHWMKiB": 131328,
+          "VmRSSKiB": 130320,
+          "VmPeakKiB": 1518733136,
+          "VmSizeKiB": 1518006176,
+          "RssAnonKiB": 33936,
+          "RssFileKiB": 96384,
+          "threads": 14
+        },
+        "after": {
+          "VmHWMKiB": 266976,
+          "VmRSSKiB": 207260,
+          "VmPeakKiB": 1518733136,
+          "VmSizeKiB": 1518006176,
+          "RssAnonKiB": 106332,
+          "RssFileKiB": 100928,
+          "threads": 14
+        },
+        "vmHwmIncreaseKiB": 135648
+      },
+      "cdpHeapEndpoints": {
+        "before": {
+          "usedSize": 3101840,
+          "totalSize": 5943296,
+          "embedderHeapUsedSize": 1386728,
+          "backingStorageSize": 1250003
+        },
+        "after": {
+          "usedSize": 5571364,
+          "totalSize": 13545472,
+          "embedderHeapUsedSize": 668800,
+          "backingStorageSize": 1256004
+        }
+      }
+    },
+    {
+      "type": "transferable",
+      "sample": 3,
+      "milliseconds": 1111.535000000149,
+      "aid": "ENNP0HKimoH2x_XAadENfOHZPCtfX-DNX9SdIZKs5QBE",
+      "renderer": {
+        "pid": 1177,
+        "rendererCount": 2,
+        "cpuDeltaSeconds": 1.17,
+        "before": {
+          "VmHWMKiB": 130848,
+          "VmRSSKiB": 130356,
+          "VmPeakKiB": 1518733136,
+          "VmSizeKiB": 1518006176,
+          "RssAnonKiB": 33920,
+          "RssFileKiB": 96436,
+          "threads": 14
+        },
+        "after": {
+          "VmHWMKiB": 267308,
+          "VmRSSKiB": 207296,
+          "VmPeakKiB": 1518733136,
+          "VmSizeKiB": 1518006176,
+          "RssAnonKiB": 106380,
+          "RssFileKiB": 100916,
+          "threads": 14
+        },
+        "vmHwmIncreaseKiB": 136460
+      },
+      "cdpHeapEndpoints": {
+        "before": {
+          "usedSize": 3101840,
+          "totalSize": 5943296,
+          "embedderHeapUsedSize": 1386728,
+          "backingStorageSize": 1250003
+        },
+        "after": {
+          "usedSize": 5591028,
+          "totalSize": 13545472,
+          "embedderHeapUsedSize": 668480,
+          "backingStorageSize": 1256004
+        }
+      }
+    }
+  ],
+  "cleanup": {
+    "listenerClosed": true,
+    "browsersClosed": 6,
+    "rendererProcessesJoined": true,
+    "browserProfileRemoved": true,
+    "databaseOrNativeStateCreated": false
+  },
+  "date": "2026-09-14"
+}

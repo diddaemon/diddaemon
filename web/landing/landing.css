@@ -1,0 +1,578 @@
+@import "../src/theme/tokens.css";
+@import "../src/theme/fonts.css";
+
+/* Scene colours derived from the shared tokens. Each ridge fades from its crest colour toward the
+   horizon colour, so the valleys read as mist. */
+:root {
+  --halo: var(--orb);
+  --snow: #fbf8ef;
+  --stone: #33443c;
+  --stone-edge: #5b6f65;
+  --carve: #c3d4ca;
+  --ridge-5: color-mix(in srgb, var(--ridge-4) 72%, var(--pine));
+  --bird: var(--ink-soft);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --snow: #a9bdb2;
+    --stone: #1a2923;
+    --stone-edge: #34483f;
+    --carve: #c9a253;
+    --bird: #9aa894;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+html {
+  background: var(--bg);
+}
+body {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: 18px;
+  line-height: 1.55;
+  color: var(--ink);
+  background: var(--bg);
+  font-synthesis: none;
+}
+a {
+  color: var(--accent);
+  text-underline-offset: 3px;
+}
+a:hover {
+  color: var(--accent-hover);
+}
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+h1,
+h2,
+h3 {
+  margin: 0;
+  color: var(--ink);
+}
+h2,
+h3 {
+  font-family: var(--font-serif);
+  font-weight: 700;
+}
+h2 {
+  font-size: clamp(28px, 4vw, 36px);
+  line-height: 1.15;
+}
+h3 {
+  font-size: 22px;
+  line-height: 1.2;
+}
+
+.skip {
+  position: absolute;
+  left: 16px;
+  top: -60px;
+  z-index: 10;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+}
+.skip:focus {
+  top: 12px;
+}
+
+/* Header: sits on the top of the sky. */
+.site-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 22px clamp(16px, 5vw, 64px);
+  background: var(--sky-top);
+}
+.wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink);
+  text-decoration: none;
+  font-family: var(--font-display);
+  font-size: 26px;
+  line-height: 1;
+}
+.wordmark:hover {
+  color: var(--ink);
+}
+.mark {
+  width: 30px;
+  height: 30px;
+  flex: none;
+}
+.mark-stone {
+  fill: var(--accent);
+}
+.mark-cut {
+  fill: none;
+  stroke: var(--surface);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+.header-link {
+  font-weight: 500;
+  padding: 8px 2px;
+}
+
+/* Hero: sky above, the scene in its own row below the text. */
+.hero {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  min-height: calc(100svh - 74px);
+  overflow: clip;
+  background: linear-gradient(var(--sky-top), var(--sky-bottom) 92%);
+}
+.hero-text {
+  position: relative;
+  z-index: 1;
+  max-width: 34rem;
+  padding: 28px 16px 8px;
+}
+.eyebrow {
+  margin: 0 0 14px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+.hero h1 {
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: clamp(40px, 9vw, 64px);
+  line-height: 1.1;
+  letter-spacing: 0;
+}
+.lede {
+  margin: 18px 0 0;
+  font-size: 19px;
+  color: var(--ink-soft);
+}
+.ogham {
+  display: block;
+  fill: none;
+  stroke: var(--ink-soft);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ogham-hero {
+  margin: 22px 0 4px;
+  opacity: .5;
+}
+.actions {
+  margin-top: 18px;
+}
+.button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 12px 26px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 700;
+  text-decoration: none;
+  box-shadow: 0 8px 22px rgb(20 50 38 / .18);
+  transition: background 120ms ease, transform 120ms ease;
+}
+.button:hover {
+  background: var(--accent-hover);
+  color: var(--on-accent);
+}
+.button:active {
+  transform: translateY(1px);
+}
+.signin {
+  margin: 14px 0 0;
+  color: var(--ink-soft);
+}
+.small {
+  margin: 14px 0 0;
+  font-size: 15px;
+  color: var(--muted);
+}
+
+/* The scene: drawn in viewBox units; fills come from the tokens. */
+.scene {
+  position: relative;
+  z-index: 0;
+  display: block;
+  width: 100%;
+  height: clamp(240px, 44svh, 520px);
+  align-self: end;
+  overflow: visible;
+}
+.halo-a {
+  stop-color: var(--halo);
+  stop-opacity: .35;
+}
+.halo-b {
+  stop-color: var(--halo);
+  stop-opacity: 0;
+}
+.halo {
+  fill: url(#g-halo);
+}
+.orb {
+  fill: var(--orb);
+  opacity: .9;
+}
+.birds {
+  fill: none;
+  stroke: var(--bird);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  opacity: .55;
+}
+.r1a {
+  stop-color: var(--ridge-1);
+}
+.r1b {
+  stop-color: color-mix(in srgb, var(--ridge-1) 45%, var(--sky-bottom));
+}
+.r2a {
+  stop-color: var(--ridge-2);
+}
+.r2b {
+  stop-color: color-mix(in srgb, var(--ridge-2) 45%, var(--sky-bottom));
+}
+.r3a {
+  stop-color: var(--ridge-3);
+}
+.r3b {
+  stop-color: color-mix(in srgb, var(--ridge-3) 45%, var(--sky-bottom));
+}
+.r4a {
+  stop-color: var(--ridge-4);
+}
+.r4b {
+  stop-color: color-mix(in srgb, var(--ridge-4) 55%, var(--sky-bottom));
+}
+.r5a {
+  stop-color: var(--ridge-5);
+}
+.r5b {
+  stop-color: color-mix(in srgb, var(--ridge-5) 70%, var(--pine));
+}
+.ridge-1 {
+  fill: url(#g-r1);
+}
+.ridge-2 {
+  fill: url(#g-r2);
+}
+.ridge-3 {
+  fill: url(#g-r3);
+}
+.ridge-4 {
+  fill: url(#g-r4);
+}
+.ridge-5 {
+  fill: url(#g-r5);
+}
+.facet-a {
+  stop-color: var(--pine);
+  stop-opacity: .14;
+}
+.facet-b {
+  stop-color: var(--pine);
+  stop-opacity: 0;
+}
+.facet {
+  fill: url(#g-facet);
+}
+.snow {
+  fill: var(--snow);
+  opacity: .9;
+}
+.mist-stop {
+  stop-color: var(--mist);
+}
+.mist {
+  fill: url(#g-mist);
+}
+.mist-b {
+  opacity: .75;
+}
+.pines-far {
+  fill: var(--ridge-3);
+}
+.pines {
+  fill: var(--pine);
+}
+.pines-mid {
+  fill: color-mix(in srgb, var(--pine) 70%, var(--ridge-4));
+}
+.stone-a {
+  stop-color: var(--stone);
+}
+.stone-b {
+  stop-color: var(--stone-edge);
+}
+.stone-body {
+  fill: url(#g-stone);
+}
+.stone-lit {
+  fill: var(--stone-edge);
+  opacity: .55;
+}
+.stone-cut,
+.stone-edge {
+  fill: none;
+  stroke: var(--carve);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  opacity: .8;
+}
+.stone-edge {
+  stroke-width: 1;
+  opacity: .45;
+}
+.stone-shadow {
+  fill: var(--pine);
+  opacity: .35;
+}
+.fade-a {
+  stop-color: var(--bg);
+  stop-opacity: 0;
+}
+.fade-b {
+  stop-color: var(--bg);
+  stop-opacity: 1;
+}
+.fade {
+  fill: url(#g-fade);
+}
+
+/* Plait divider: the tile is a mask, so the colour follows the theme. */
+.plait {
+  height: 16px;
+  max-width: 12rem;
+  margin: 56px auto;
+  background: var(--gold);
+  -webkit-mask: url("../src/theme/plait.svg") center / 48px 16px repeat-x;
+  mask: url("../src/theme/plait.svg") center / 48px 16px repeat-x;
+}
+
+/* How it works */
+.steps {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 0 16px;
+  text-align: center;
+}
+.steps ol {
+  display: grid;
+  gap: 18px;
+  margin: 32px 0 0;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+}
+.steps li {
+  position: relative;
+  padding: 26px 26px 24px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: var(--shadow-soft);
+}
+.glyph {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.glyph span {
+  font-size: 14px;
+  letter-spacing: .04em;
+  color: var(--muted);
+}
+.tree-letter {
+  width: 22px;
+  height: 36px;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+}
+.steps p {
+  margin: 10px 0 0;
+  color: var(--ink-soft);
+}
+
+.privacy {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 24px 16px 0;
+  text-align: center;
+}
+.privacy p {
+  margin: 16px 0 0;
+  color: var(--ink-soft);
+}
+
+.closing {
+  display: grid;
+  justify-items: center;
+  gap: 26px;
+  margin: 72px auto 0;
+  padding: 64px 16px;
+  text-align: center;
+  background:
+    radial-gradient(ellipse at 50% 120%, color-mix(in srgb, var(--ridge-2) 35%, transparent), transparent 70%);
+}
+.closing h2 {
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: clamp(40px, 7vw, 56px);
+  line-height: 1.1;
+}
+
+.site-footer {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 36px 16px 44px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 15px;
+  text-align: center;
+}
+.site-footer p {
+  margin: 0;
+}
+.runes {
+  height: 16px;
+  width: auto;
+  margin-bottom: 12px;
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: .6;
+}
+.site-footer nav {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 22px;
+  margin-top: 10px;
+}
+
+@media (max-width: 899px) {
+  .actions .button {
+    width: 100%;
+  }
+}
+
+@media (min-width: 760px) {
+  .steps ol {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+@media (min-width: 900px) {
+  .hero-text {
+    margin-left: 12%;
+    padding: clamp(40px, 9svh, 96px) 0 24px;
+  }
+  .ogham-hero {
+    position: absolute;
+    left: calc(-12vw + max(24px, 4vw));
+    top: clamp(48px, 11svh, 110px);
+    margin: 0;
+    transform-origin: 0 0;
+    transform: rotate(-90deg) translateX(-100%);
+  }
+  .actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px 24px;
+    margin-top: 30px;
+  }
+  .signin {
+    margin: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .hero-text {
+    animation: rise 500ms ease-out both;
+  }
+  .mist-a {
+    animation: drift-a 60s ease-in-out 3 alternate;
+  }
+  .mist-b {
+    animation: drift-b 80s ease-in-out 3 alternate;
+  }
+  /* Parallax with no script: far layers lag the scroll more than near ones. */
+  @supports (animation-timeline: scroll()) {
+    .layer {
+      animation: sink linear both;
+      animation-timeline: scroll(root);
+      animation-range: 0 100svh;
+    }
+    .layer-sky {
+      --sink: 64px;
+    }
+    .layer-1 {
+      --sink: 50px;
+    }
+    .layer-mist-a,
+    .layer-2 {
+      --sink: 36px;
+    }
+    .layer-3 {
+      --sink: 24px;
+    }
+    .layer-mist-b,
+    .layer-4 {
+      --sink: 12px;
+    }
+    .layer-5 {
+      --sink: 0px;
+    }
+  }
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+@keyframes drift-a {
+  from {
+    transform: translateX(-40px);
+  }
+  to {
+    transform: translateX(40px);
+  }
+}
+@keyframes drift-b {
+  from {
+    transform: translateX(30px);
+  }
+  to {
+    transform: translateX(-30px);
+  }
+}
+@keyframes sink {
+  to {
+    transform: translateY(var(--sink));
+  }
+}

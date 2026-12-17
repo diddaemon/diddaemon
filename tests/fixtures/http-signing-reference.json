@@ -1,0 +1,75 @@
+{
+  "sourcePins": {
+    "keripy": "bab95c16e949b61398129a3e41a8f68bad84c94f",
+    "keria": "86e21cbdf98dcc75817e16708879c3c5a9b41cb8",
+    "signifyTs": "eb753fbf1cd96be527c6f0e3f47b3387e2e671f2"
+  },
+  "generation": "Pinned KERIpy core.Signer(raw=00..1f, transferable=False), ending.siginput(), and ending.signature(); field orders taken from pinned Signify TS SignedHeaderAuthenticator.DefaultFields and KERIA SignedHeaderAuthenticator.DefaultFields",
+  "seedHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "verifier": "BAOhB7_zzhC-HXDdGOdLwJln5NYwm6UNXx3chmQSVTG4",
+  "baselineClient": {
+    "method": "POST",
+    "path": "/boot",
+    "headers": {
+      "Signify-Resource": "BAOhB7_zzhC-HXDdGOdLwJln5NYwm6UNXx3chmQSVTG4",
+      "Signify-Timestamp": "2022-09-24T00:05:48.196795+00:00"
+    },
+    "fields": [
+      "@method",
+      "@path",
+      "signify-resource",
+      "signify-timestamp"
+    ],
+    "created": 1609459200,
+    "signatureInput": "signify=(\"@method\" \"@path\" \"signify-resource\" \"signify-timestamp\");created=1609459200;keyid=\"BAOhB7_zzhC-HXDdGOdLwJln5NYwm6UNXx3chmQSVTG4\";alg=\"ed25519\"",
+    "signature": "indexed=\"?0\";signify=\"0BBAQXxkkCHrAAdPLcn1djfSJESbZ6rF3omYFZS4RncVoV9_Tu8C-Hr3zNYcKmErDeSKR3TW8EecNzDwisFL03UM\"",
+    "signatureBase": "\"@method\": POST\n\"@path\": /boot\n\"signify-resource\": BAOhB7_zzhC-HXDdGOdLwJln5NYwm6UNXx3chmQSVTG4\n\"signify-timestamp\": 2022-09-24T00:05:48.196795+00:00\n\"@signature-params: (@method @path signify-resource signify-timestamp);created=1609459200;keyid=BAOhB7_zzhC-HXDdGOdLwJln5NYwm6UNXx3chmQSVTG4;alg=ed25519\""
+  },
+  "baselineKeriaEmitter": {
+    "method": "POST",
+    "path": "/boot",
+    "headers": {
+      "Signify-Resource": "BAOhB7_zzhC-HXDdGOdLwJln5NYwm6UNXx3chmQSVTG4",
+      "Signify-Timestamp": "2022-09-24T00:05:48.196795+00:00"
+    },
+    "fields": [
+      "signify-resource",
+      "@method",
+      "@path",
+      "signify-timestamp"
+    ],
+    "created": 1609459200,
+    "signatureInput": "signify=(\"signify-resource\" \"@method\" \"@path\" \"signify-timestamp\");created=1609459200;keyid=\"BAOhB7_zzhC-HXDdGOdLwJln5NYwm6UNXx3chmQSVTG4\";alg=\"ed25519\"",
+    "signature": "indexed=\"?0\";signify=\"0BDoxEEb3J5y5aX_aG1cfSlMPDC9oriNvtUUzwtSsmMuBJsa2WptWo-Dlc3ZbbbG3G_RIhf-Gxj4k4x-lorVz3wC\"",
+    "signatureBase": "\"signify-resource\": BAOhB7_zzhC-HXDdGOdLwJln5NYwm6UNXx3chmQSVTG4\n\"@method\": POST\n\"@path\": /boot\n\"signify-timestamp\": 2022-09-24T00:05:48.196795+00:00\n\"@signature-params: (signify-resource @method @path signify-timestamp);created=1609459200;keyid=BAOhB7_zzhC-HXDdGOdLwJln5NYwm6UNXx3chmQSVTG4;alg=ed25519\""
+  },
+  "extended": {
+    "method": "POST",
+    "url": "https://api.diddaemon.example:8443/v1/accounts/a%2Fb/actions?tag=a%2Fb&tag=a%2fb&empty=",
+    "bodyUtf8": "{\"amount\":17,\"memo\":\"caf\\u00e9\"}",
+    "headers": {
+      "Signify-Resource": "BAOhB7_zzhC-HXDdGOdLwJln5NYwm6UNXx3chmQSVTG4",
+      "Signify-Timestamp": "2022-09-24T00:05:48.196795+00:00",
+      "Signify-Query": "?tag=a%2Fb&tag=a%2fb&empty=",
+      "Content-Digest": "sha-256=:E/snvTCdPd9RY8dVB7CmWDgCyM5qo4yTZrZt6eLLggU=:",
+      "Signify-Destination": "https://api.diddaemon.example:8443",
+      "Content-Type": "application/json",
+      "Idempotency-Key": "11111111-2222-4333-8444-555555555555"
+    },
+    "fields": [
+      "@method",
+      "@path",
+      "signify-resource",
+      "signify-timestamp",
+      "signify-query",
+      "content-digest",
+      "signify-destination",
+      "content-type",
+      "idempotency-key"
+    ],
+    "created": 1609459200,
+    "signatureInput": "signify=(\"@method\" \"@path\" \"signify-resource\" \"signify-timestamp\" \"signify-query\" \"content-digest\" \"signify-destination\" \"content-type\" \"idempotency-key\");created=1609459200;keyid=\"BAOhB7_zzhC-HXDdGOdLwJln5NYwm6UNXx3chmQSVTG4\";alg=\"ed25519\"",
+    "signature": "indexed=\"?0\";signify=\"0BBLFCndSdfPpkPpCrqjOEFCCQYlVKejIxBSY4tp3TCz7U3-r_mNTnOtlq5y4QieDyszeFSvaBx2bce9ssXi1NsM\"",
+    "signatureBase": "\"@method\": POST\n\"@path\": /v1/accounts/a%2Fb/actions\n\"signify-resource\": BAOhB7_zzhC-HXDdGOdLwJln5NYwm6UNXx3chmQSVTG4\n\"signify-timestamp\": 2022-09-24T00:05:48.196795+00:00\n\"signify-query\": ?tag=a%2Fb&tag=a%2fb&empty=\n\"content-digest\": sha-256=:E/snvTCdPd9RY8dVB7CmWDgCyM5qo4yTZrZt6eLLggU=:\n\"signify-destination\": https://api.diddaemon.example:8443\n\"content-type\": application/json\n\"idempotency-key\": 11111111-2222-4333-8444-555555555555\n\"@signature-params: (@method @path signify-resource signify-timestamp signify-query content-digest signify-destination content-type idempotency-key);created=1609459200;keyid=BAOhB7_zzhC-HXDdGOdLwJln5NYwm6UNXx3chmQSVTG4;alg=ed25519\""
+  }
+}

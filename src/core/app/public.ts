@@ -1,0 +1,102 @@
+import { call, type Operation, scoped } from "effection";
+import type { Capability } from "../../account-profile.ts";
+import type { KramWindows } from "../../keri/kram.ts";
+import { agentOobi } from "../public-urls.ts";
+import { schemaView } from "../../tenancy/schemas.ts";
+import { CallerRefused } from "../errors.ts";
+import type { RoleHealth } from "../ports/role-health.ts";
+import { readView } from "../ports/unit-of-work.ts";
+import type { GatewayDatabase } from "../ports/gateway-stores.ts";
+import type { Services } from "./services.ts";
+
+/** A participant of a tenant's directory, with its root's OOBI under its own agent. */
+export interface Participant {
+  aid: string;
+  name: string;
+  capabilities: Capability[];
+  oobi: string;
+}
+
+/** A tenant's public directory. */
+export interface Directory {
+  participants: Participant[];
+  schemas: ReturnType<typeof schemaView>[];
+}
+
+/**
+ * The public directory of a tenant a wallet reads: its participants, each ready account of the
+ * tenant that issues or verifies, with its display name, capabilities and root OOBI, served by
+ * the account's own agent at `{agent URL}/oobi/{root}/agent/{agent AID}`, and the schemas the
+ * tenant pinned with their attribute fields (dot paths of string leaves) and the tenant's data
+ * OOBI serving each. Refuses an unknown tenant. Unsigned.
+ */
+export function* readDirectory(
+  services: Pick<Services, "db" | "urls">,
+  tenantName: string,
+): Operation<Directory> {
+  const found = yield* scoped(function* () {
+    const q = yield* readView(services.db);
+    const tenant = yield* call(() => q.tenants.get(tenantName));
+    if (!tenant) return undefined;
+    const schemas = yield* call(() => q.tenants.schemas(tenant.name));
+    const participants = yield* call(() => q.directory.participants(tenant.name));
+    return { tenant, schemas, participants };
+  });
+  if (!found) throw new CallerRefused("unknown_tenant");
+  const { urls } = services, tenant = found.tenant.name;
+  return {
+    participants: found.participants.map((entry) => ({
+      aid: entry.aid,
+      name: entry.displayName,
+      capabilities: entry.capabilities,
+      oobi: agentOobi(urls, tenant, entry.aid, entry.agentAid),
+    })),
+    schemas: found.schemas.map((schema) => schemaView(urls.origin, tenant, schema)),
+  };
+}
+
+/**
+ * The raw bytes of the schema `said` the tenant pinned, which its data OOBI serves; undefined when
+ * the tenant pinned none by that SAID. Unsigned.
+ */
+export function* schemaBytes(
+  services: Pick<Services, "db">,
+  tenantName: string,
+  said: string,
+): Operation<Uint8Array | undefined> {
+  const schema = yield* scoped(function* () {
+    const q = yield* readView(services.db);
+    return yield* call(() => q.tenants.schema(tenantName, said));
+  });
+  return schema?.schemer.raw;
+}
+
+/** The public configuration a browser wallet reads. */
+export interface PublicConfig {
+  /** How long the server agents hold a KRAM exchange open, in milliseconds. */
+  exchangeLifetimeMs: number;
+}
+
+/**
+ * The configuration browser wallets follow: the server agents' KRAM exchange lifetime, which
+ * every wallet holds exchanges open for. Undefined on a host that runs no KERI roles. Unsigned.
+ */
+export function readConfig(kram: KramWindows | undefined): PublicConfig | undefined {
+  if (!kram) return undefined;
+  return { exchangeLifetimeMs: kram.exchangeLifetimeMs };
+}
+
+/** `ok`, or `starting` while a KERI role does not serve yet. */
+export type Health = "ok" | "starting";
+
+/**
+ * Whether the host serves: the storage engine opens a read view (a failure throws), and, when
+ * `roles` is given, every KERI role answers healthy. Unsigned.
+ */
+export function* health(db: GatewayDatabase, roles?: RoleHealth): Operation<Health> {
+  yield* scoped(function* () {
+    yield* readView(db);
+  });
+  if (roles && !(yield* call(() => roles.serving()))) return "starting";
+  return "ok";
+}

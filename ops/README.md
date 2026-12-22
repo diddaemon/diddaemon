@@ -33,10 +33,15 @@ app, which forwards `/keri/agent/{tenant}/{AID}`, `/keri/custody/{tenant}/{AID}`
 `/keri/registry/{tenant}/{registrar|observer}` unchanged. Each tenant's observer pulls its registrar
 through that public HTTPS path (a CA other than a public one is named by
 `DIDDAEMON_REGISTRY_SOURCE_CA`). `/readyz` waits for PostgreSQL and every role process, and turns
-unready again when the agent or custody role stops sending its reports to the gateway: that role's
-loopback `/health` then answers 503 with `reports: "stalled"`, and restarting the app sends what is
-pending. All state is in two Compose volumes: `protocol_data` at `/var/lib/diddaemon` (the vault key
-file `runtime-secrets.json`, one keystore per account under `roles/agent/{tenant}/{account}` and
+unready again when a report of the agent or custody role has gone unsent for two minutes: that
+role's loopback `/health` then answers 503 with `reports: "unsent"` and the age in seconds
+(`reports: "unreadable"` if it cannot read its own store), and its log names how many are unsent and
+the oldest one's subject. The age runs from when the subject first owed the gateway a report, so a
+report that keeps changing ages too. The role goes on sending them; the failed sends it logs say why
+they are not taken. Caddy starts without waiting for the app to be healthy, so an unready app still
+answers; `docker compose up --wait` is what fails a deploy while it is unready. All state is in two
+Compose volumes: `protocol_data` at `/var/lib/diddaemon` (the vault key file `runtime-secrets.json`,
+one keystore per account under `roles/agent/{tenant}/{account}` and
 `roles/custody/{tenant}/{account}`, with the custody account seed beside each keystore, and each
 tenant's registrar and observer keystores under `roles/registry/{tenant}/`) and `postgres_data`. The
 keystores of a role belong with that role's schema (`agents`, `inbox`, `reports`), which name them,

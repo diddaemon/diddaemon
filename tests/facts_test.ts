@@ -251,10 +251,10 @@ function gateway(open: () => number, answers: (ReportAnswer | Error)[]) {
 
 /** Write a fact the way a stage does, in a Unit of Work of its own. */
 function* writeFact(db: RoleDatabase, account: string, subject: string, body: FactBody) {
+  const terminal = subject === agentFactSubject(account);
   return yield* writeIn(
     db,
-    (s) =>
-      putIfChanged(s, { subject, account, body, terminal: subject === agentFactSubject(account) }),
+    (s) => putIfChanged(s, { subject, account, body, terminal }, steppedClock().now()),
   );
 }
 

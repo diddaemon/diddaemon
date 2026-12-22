@@ -170,7 +170,7 @@ export function inboxStoreContract(adapter: string, make: MakeDatabase<RoleDatab
               account: item.account,
               body: { type: "outcome" },
               terminal: true,
-            });
+            }, ENDED);
           });
           written.resolve();
           yield* suspend();
@@ -199,7 +199,7 @@ export function inboxStoreContract(adapter: string, make: MakeDatabase<RoleDatab
             account: item.account,
             body: { type: "outcome" },
             terminal: true,
-          });
+          }, ENDED);
         });
         yield* commit(s);
       });

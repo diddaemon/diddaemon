@@ -134,8 +134,9 @@ export interface SentReport {
 export type ReportAnswer = "applied" | "stale" | "ended";
 
 /**
- * The gateway refuses a report for good: it is malformed, or too large, and sending it again would
- * be refused again. The role drops the row and goes on with the next.
+ * The gateway refuses a report for good: it is malformed, too large, or about something the
+ * gateway does not know, and sending it again would be refused again. The role drops the row and
+ * goes on with the next.
  */
 export class GatewayRefused extends Error {
   override name = "GatewayRefused";

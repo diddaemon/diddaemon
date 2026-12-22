@@ -128,5 +128,6 @@ dependency tree while tests are running. `npm run check:browser` checks the brow
 separately from Deno.
 
 `report_pool_test.ts` runs a role's report stage on a real connection pool: a pass that is waiting
-for a connection when the pool's connection closes still gets one and sends its report. A pass that
-never settles is what `reports_test.ts` turns into a 503 on the role's health.
+for a connection when the pool's connection closes still gets one and sends its report. A report
+that stays unsent, whatever held it, is what `reports_test.ts` turns into a 503 on the role's
+health.

@@ -1,4 +1,9 @@
-import type { NewReport, ReportStore, StoredReport } from "../../../core/ports/reports.ts";
+import type {
+  NewReport,
+  ReportStore,
+  StoredReport,
+  UnsentReports,
+} from "../../../core/ports/reports.ts";
 import type { Queryable } from "../queryable.ts";
 
 interface ReportRow {
@@ -10,6 +15,7 @@ interface ReportRow {
   sent_seq: string;
   attempts: number;
   not_before: Date | null;
+  written_at: Date;
 }
 
 function report(row: ReportRow): StoredReport {
@@ -22,6 +28,7 @@ function report(row: ReportRow): StoredReport {
     sentSeq: Number(row.sent_seq),
     attempts: row.attempts,
     notBefore: row.not_before,
+    writtenAt: row.written_at,
   };
 }
 
@@ -29,13 +36,16 @@ function report(row: ReportRow): StoredReport {
 export class PostgresReportStore implements ReportStore {
   constructor(private readonly sql: Queryable) {}
 
-  async put(r: NewReport): Promise<{ seq: number; written: boolean }> {
+  async put(r: NewReport, writtenAt: Date): Promise<{ seq: number; written: boolean }> {
     const [row] = await this.sql<{ seq: string }[]>`
-      INSERT INTO reports(subject, account_id, body, terminal)
-      VALUES(${r.subject}, ${r.account}, ${this.sql.json(r.body as never)}, ${r.terminal})
+      INSERT INTO reports(subject, account_id, body, terminal, written_at)
+      VALUES(${r.subject}, ${r.account}, ${this.sql.json(r.body as never)}, ${r.terminal},
+        ${writtenAt})
       ON CONFLICT (subject) DO UPDATE SET account_id = excluded.account_id,
         body = excluded.body, terminal = excluded.terminal, seq = nextval('report_seq'),
-        attempts = 0, not_before = NULL
+        attempts = 0, not_before = NULL,
+        written_at = CASE WHEN reports.seq > reports.sent_seq THEN reports.written_at
+          ELSE excluded.written_at END
         WHERE NOT reports.terminal
       RETURNING seq`;
     if (row) return { seq: Number(row.seq), written: true };
@@ -58,6 +68,16 @@ export class PostgresReportStore implements ReportStore {
         AND h.seq < r.seq AND h.seq > h.sent_seq AND h.not_before > ${now})
       ORDER BY r.seq`;
     return rows.map(report);
+  }
+
+  async unsent(): Promise<UnsentReports | undefined> {
+    const [row] = await this.sql<{ subject: string; written_at: Date; count: number }[]>`
+      SELECT subject, written_at, count(*) OVER ()::int AS count FROM reports
+      WHERE seq > sent_seq ORDER BY written_at, seq LIMIT 1`;
+    return row && {
+      count: row.count,
+      oldest: { subject: row.subject, writtenAt: row.written_at },
+    };
   }
 
   async sent(subject: string, seq: number): Promise<void> {

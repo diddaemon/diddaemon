@@ -62,7 +62,10 @@ describe("A role's report stage on a connection pool", () => {
       yield* scoped(function* () {
         const s = yield* unitOfWork(db);
         yield* call(() =>
-          s.reports.put({ subject: OPERATION, account: ACCOUNT, body, terminal: false })
+          s.reports.put(
+            { subject: OPERATION, account: ACCOUNT, body, terminal: false },
+            systemClock.now(),
+          )
         );
         yield* commit(s);
       });

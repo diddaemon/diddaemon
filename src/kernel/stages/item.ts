@@ -176,7 +176,11 @@ export function* reportItem(net: ItemNet, work: Item, body: ReportBody): Operati
   yield* retrying(work, "writing a report", () =>
     scoped(function* () {
       const s = yield* unitOfWork(net.db);
-      yield* putIfChanged(s, { subject: operation, account, body, terminal: false });
+      yield* putIfChanged(
+        s,
+        { subject: operation, account, body, terminal: false },
+        net.clock.now(),
+      );
       yield* commit(s);
     }));
   work.reported = state;
@@ -195,7 +199,11 @@ export function* endItem(net: ItemNet, work: Item, body: ReportBody): Operation<
       // A failed enrollment's agent is not reconciled for an authorization that will not come.
       const failed = body.type === "outcome" && body.status === "failed";
       if (failed && work.item.kind === "enroll") yield* call(() => s.agents.abandon(account));
-      yield* putIfChanged(s, { subject: operation, account, body, terminal: true });
+      yield* putIfChanged(
+        s,
+        { subject: operation, account, body, terminal: true },
+        net.clock.now(),
+      );
       yield* commit(s);
     }));
   net.inFlight.delete(operation);

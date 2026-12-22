@@ -17,7 +17,7 @@
     "@noble/hashes/hkdf.js": "npm:@noble/hashes@2.4.0/hkdf.js",
     "@noble/hashes/sha2.js": "npm:@noble/hashes@2.4.0/sha2.js",
     "@std/testing": "jsr:@std/testing@1.0.20",
-    "postgres": "npm:postgres@3.4.9",
+    "postgres": "npm:postgres@4.3.0",
     "cesr": "npm:cesr-ts@2.2.1",
     "effection": "npm:effection@3.6.0",
     "fake-indexeddb": "npm:fake-indexeddb@6.2.5",

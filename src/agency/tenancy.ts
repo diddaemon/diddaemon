@@ -11,7 +11,8 @@ import {
 import type { GatewayReads } from "../core/ports/gateway-reads.ts";
 import type { RoleDatabase } from "../core/ports/role-stores.ts";
 import type { KramWindows } from "../keri/kram.ts";
-import type { Clock } from "../core/ports/clock.ts";
+import { type Clock, systemClock } from "../core/ports/clock.ts";
+import { type ReportPulse, reportsStalled } from "../core/app/role-reports.ts";
 import { base64ToBytes, bytesToBase64 } from "../keri/bytes.ts";
 import { readView } from "../core/ports/unit-of-work.ts";
 import {
@@ -68,6 +69,8 @@ export interface TenancyOptions<S> {
   intake?: RoleIntake;
   /** The role's own store: its map of agents, its inbox and the reports it owes the gateway. */
   roleDb: RoleDatabase;
+  /** The beat of the role's report stage; `/health` answers 503 once it stalls. */
+  reportPulse?: ReportPulse;
   /** What the role reads of the gateway by signed request: its Agents' schemas and stages. */
   gatewayReads: GatewayReads;
 }
@@ -244,7 +247,10 @@ export function useTenancy<S>(options: TenancyOptions<S>): Operation<Tenancy<S>>
       { hostname: "127.0.0.1", port: options.port, onListen() {} },
       (request) => {
         const url = new URL(request.url);
-        if (url.pathname === "/health") return healthResponse(health(), options.internal);
+        if (url.pathname === "/health") {
+          const stalled = reportsStalled(options.reportPulse, (options.clock ?? systemClock).now());
+          return healthResponse(health(), options.internal, stalled);
+        }
         if (isInternalPath(url.pathname)) return scope.run(() => serveInternal(request));
         const match = path.exec(url.pathname);
         const agency = match && slots.get(match[1])?.agency;

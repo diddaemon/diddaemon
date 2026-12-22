@@ -29,6 +29,7 @@ import { systemClock } from "../core/ports/clock.ts";
 import type { GatewayReports } from "../core/ports/gateway-reports.ts";
 import type { RoleDatabase } from "../core/ports/role-stores.ts";
 import { ROOT } from "../kernel/keri.ts";
+import type { ReportPulse } from "../core/app/role-reports.ts";
 import { accountFeed, runRoleNetwork } from "./network.ts";
 import { boundedBytesOperation } from "../runtime/owned-body.ts";
 import {
@@ -428,7 +429,9 @@ export function* runCustody(
   const feed = accountFeed();
   const { roleDb, reports } = options;
   const intake = new RoleIntake({ role: "custody", db: roleDb, feed: feed.outlet });
-  const tenancy = yield* useCustody({ ...options, intake });
-  yield* runRoleNetwork({ tenancy, roleDb, feed, reports, clock: options.clock ?? systemClock });
+  const clock = options.clock ?? systemClock;
+  const reportPulse: ReportPulse = {};
+  const tenancy = yield* useCustody({ ...options, intake, reportPulse });
+  yield* runRoleNetwork({ tenancy, roleDb, feed, reports, clock, reportPulse });
   return tenancy;
 }

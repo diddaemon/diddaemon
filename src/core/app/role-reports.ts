@@ -20,6 +20,25 @@ export interface ReportServices {
   db: RoleDatabase;
   clock: Clock;
   reports: GatewayReports;
+  /** Where {@link runReports} notes each pass it finishes, for the role's health. */
+  pulse?: ReportPulse;
+}
+
+/** When a role's report stage last finished a pass, or started; unset while it is not running. */
+export interface ReportPulse {
+  beat?: Date;
+}
+
+/**
+ * How long the report stage may go without finishing a pass before it counts as stalled. A pass
+ * runs every 250 ms and each send gives up after 5 s, so a minute of silence is not a slow pass.
+ */
+export const REPORTS_STALLED_MS = 60_000;
+
+/** True when the report stage runs but has not finished a pass for {@link REPORTS_STALLED_MS}. */
+export function reportsStalled(pulse: ReportPulse | undefined, now: Date): boolean {
+  const beat = pulse?.beat;
+  return beat !== undefined && now.getTime() - beat.getTime() > REPORTS_STALLED_MS;
 }
 
 /** Send one stored report to the route its body belongs to: a fact, or an operation's report. */
@@ -137,14 +156,21 @@ export function* putIfChanged(stores: RoleStores, report: NewReport): Operation<
   return (yield* call(() => stores.reports.put(report))).written;
 }
 
-/** A role's report stage: a pass every `tockMs`, for as long as the caller's scope lives. */
+/**
+ * A role's report stage: a pass every `tockMs`, for as long as the caller's scope lives. Each
+ * finished pass, failed or not, beats `services.pulse`: a pass that never settles sends nothing
+ * and logs nothing, so the role's health is where it shows.
+ */
 export function* runReports(services: ReportServices, tockMs = 250): Operation<never> {
+  const { pulse, clock } = services;
+  if (pulse) pulse.beat = clock.now();
   while (true) {
     try {
       yield* sendPending(services);
     } catch (error) {
       console.error("report pass failed", error instanceof Error ? error.message : error);
     }
+    if (pulse) pulse.beat = clock.now();
     yield* sleep(tockMs);
   }
 }

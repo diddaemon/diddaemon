@@ -25,7 +25,7 @@
     "npm:effection@3.6.0": "3.6.0",
     "npm:fake-indexeddb@6.2.5": "6.2.5",
     "npm:keri-ts@2.2.11": "2.2.11",
-    "npm:postgres@3.4.9": "3.4.9",
+    "npm:postgres@4.3.0": "4.3.0",
     "npm:react-dom@19.2.8": "19.2.8_react@19.2.8",
     "npm:react@19.2.8": "19.2.8",
     "npm:stripe@22.6.1": "22.6.1_@types+node@25.9.6",
@@ -774,8 +774,8 @@
         "source-map-js"
       ]
     },
-    "postgres@3.4.9": {
-      "integrity": "sha512-GD3qdB0x1z9xgFI6cdRD6xu2Sp2WCOEoe3mtnyB5Ee0XrrL5Pe+e4CCnJrRMnL1zYtRDZmQQVbvOttLnKDLnaw=="
+    "postgres@4.3.0": {
+      "integrity": "sha512-szNqTXEd4J7oYteLv420B2uDz1dVciUuS15aLjiJUdLma3vRpgxXJgX6cbYiAK8BfLmSwhhdnqe8xgC5Dsuy2w=="
     },
     "react-dom@19.2.8_react@19.2.8": {
       "integrity": "sha512-rVprimfGBG3DR+Tq0IQG2DT5PxKth1WIGDmj5yPmlzr4YBe7uyE+Du4oVqTDXZSHGGGXRtTJEGSSePyQCMBglQ==",
@@ -938,7 +938,7 @@
       "npm:effection@3.6.0",
       "npm:fake-indexeddb@6.2.5",
       "npm:keri-ts@2.2.11",
-      "npm:postgres@3.4.9",
+      "npm:postgres@4.3.0",
       "npm:stripe@22.6.1"
     ],
     "packageJson": {

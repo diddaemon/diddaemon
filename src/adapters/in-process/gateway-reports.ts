@@ -26,9 +26,9 @@ export class InProcessGatewayReports implements GatewayReports {
         body: report.body,
       });
     } catch (error) {
-      if (error instanceof ReportRefused && error.refusal === "malformed") {
-        throw new GatewayRefused(error.message);
-      }
+      const forGood = error instanceof ReportRefused &&
+        (error.refusal === "malformed" || error.refusal === "unknown");
+      if (forGood) throw new GatewayRefused(error.message);
       throw error;
     }
   }

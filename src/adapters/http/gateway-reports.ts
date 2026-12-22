@@ -13,8 +13,11 @@ import {
 /** How long a role waits for the gateway to take one report. */
 const REPORT_TIMEOUT_MS = 5_000;
 
-/** The statuses that say an operation's report itself is refused: malformed, or too large. */
-const REFUSED = [400, 413];
+/**
+ * The statuses that say an operation's report is refused for good: malformed, too large, or about
+ * an operation the gateway does not know for the signed tenant.
+ */
+const REFUSED = [400, 404, 413];
 
 /**
  * The statuses that say a fact is refused for good: malformed or too large, about no account of

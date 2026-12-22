@@ -16,6 +16,7 @@ import { createApp } from "../src/adapters/http/app.ts";
 import { HttpAgentVerifier } from "../src/adapters/http/agent-verifier.ts";
 import { HttpGatewayReports } from "../src/adapters/http/gateway-reports.ts";
 import { HttpRoleDispatch } from "../src/adapters/http/role-dispatch.ts";
+import { sendPending } from "../src/core/app/role-reports.ts";
 import { connection } from "../src/core/flow/connection.ts";
 import type { DispatchRequest } from "../src/core/ports/role-dispatch.ts";
 import { HttpPeerAnnouncements } from "../src/adapters/http/internal.ts";
@@ -692,6 +693,18 @@ Deno.test("the gateway applies a pinned agent's signed report once, and refuses 
       reports.send({ operation: crypto.randomUUID(), seq: 1, body: progress }),
     );
     assert.match(unknown.message, /HTTP 404/);
+    // Sending it again would be answered the same, so the role's report stage drops it.
+    const roleDb = new MemoryRoleDatabase();
+    const orphan = { subject: crypto.randomUUID(), account: crypto.randomUUID() };
+    yield* writeIn(
+      roleDb,
+      (s) => call(() => s.reports.put({ ...orphan, body: progress, terminal: false }, clock.now())),
+    );
+    assert.equal(yield* sendPending({ db: roleDb, clock, reports }), 0);
+    assert.equal(
+      yield* viewIn(roleDb, (q) => call(() => q.reports.get(orphan.subject))),
+      undefined,
+    );
     const url = `${gateway.origin}/internal/operations/${other}/report`;
     assert.equal(
       yield* call(async () => statusOf(await signed(url, agent, clock, { seq: 0 }))),

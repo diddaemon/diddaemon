@@ -552,6 +552,19 @@ function put(db: RoleDatabase, subject: string, body: ReportBody) {
     ));
 }
 
+Deno.test("a report of an operation the gateway does not know is dropped, not sent again", async () => {
+  await run(function* () {
+    const clock = steppedClock();
+    const roleDb = new MemoryRoleDatabase();
+    const reports = new InProcessGatewayReports(new MemoryDatabase(), "agent");
+    const unknown = crypto.randomUUID();
+    yield* put(roleDb, unknown, progress({ step: "registry" }));
+
+    assert.equal(yield* sendPending({ db: roleDb, clock, reports }), 0);
+    assert.equal(yield* viewIn(roleDb, (q) => call(() => q.reports.get(unknown))), undefined);
+  });
+});
+
 Deno.test("the role sends a report with no Unit of Work open, marks it sent and drops an outcome once the gateway has it", async () => {
   await run(function* () {
     const clock = steppedClock();

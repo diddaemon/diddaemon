@@ -103,7 +103,7 @@ and `custody` (:8102). The app forwards each role's `/keri/{role}` path to it.
 `tenancy/client`, `tenancy/name`). `ops/build-package.sh` compiles them to JavaScript with
 declarations; the `cesr` alias of the sources is `cesr-ts` there, so a consumer needs no alias or
 TypeScript setting. Its dependencies are pinned to the versions the app pins (keri-ts 2.2.11,
-@keri-ts/wallet 2.2.11, cesr-ts 2.2.1, effection 3.6.0, @noble/hashes 2.4.0). Inside this
+@keri-ts/wallet 2.2.11, cesr-ts 2.2.1, effection 3.6.0, @noble/hashes 2.5.1). Inside this
 repository, `web/` imports the sources by relative path (`../../src/client/session.ts`), with the
 `cesr` alias in `web/vite.config.ts` and `allowImportingTsExtensions` in `web/tsconfig.json`. Deno
 refuses npm packages younger than its minimum dependency age; this build's `deno.lock` was written

@@ -13,9 +13,9 @@
     "test:all": "deno test -A --unstable-ffi tests/*_test.ts tests/ports/*_test.ts tests/app/*_test.ts"
   },
   "imports": {
-    "@noble/hashes/argon2.js": "npm:@noble/hashes@2.4.0/argon2.js",
-    "@noble/hashes/hkdf.js": "npm:@noble/hashes@2.4.0/hkdf.js",
-    "@noble/hashes/sha2.js": "npm:@noble/hashes@2.4.0/sha2.js",
+    "@noble/hashes/argon2.js": "npm:@noble/hashes@2.5.1/argon2.js",
+    "@noble/hashes/hkdf.js": "npm:@noble/hashes@2.5.1/hkdf.js",
+    "@noble/hashes/sha2.js": "npm:@noble/hashes@2.5.1/sha2.js",
     "@std/testing": "jsr:@std/testing@1.0.20",
     "postgres": "npm:postgres@4.3.0",
     "cesr": "npm:cesr-ts@2.2.1",

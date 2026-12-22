@@ -67,7 +67,7 @@ from earlier builds.
 
 ## Development
 
-Deno 2.9.8 and the dependencies are pinned in the manifests and locks.
+Deno 2.9.10 and the dependencies are pinned in the manifests and locks.
 
 ```sh
 deno task check

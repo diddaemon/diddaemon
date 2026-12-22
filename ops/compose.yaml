@@ -61,7 +61,7 @@ services:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }
   postgres:
-    image: postgres:17-bookworm@sha256:051f7b7b3abdd564d5d1bd1e8c4b9c1b6e77087d1dd22020ede611c096a272e0
+    image: postgres:17-bookworm@sha256:b05ed042e6779f57c6a9b67eb475035c254a7ac8b6dfb1280491aa5bd83da3b8
     restart: unless-stopped
     environment:
       POSTGRES_DB: diddaemon
@@ -80,7 +80,7 @@ services:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }
   caddy:
-    image: caddy:2-alpine@sha256:5f5c8640aae01df9654968d946d8f1a56c497f1dd5c5cda4cf95ab7c14d58648
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     restart: unless-stopped
     ports: ["80:80", "443:443"]
     environment:

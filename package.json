@@ -13,7 +13,7 @@
   "dependencies": {
     "@keri-ts/hosting": "2.2.11",
     "@keri-ts/wallet": "2.2.11",
-    "@noble/hashes": "2.4.0",
+    "@noble/hashes": "2.5.1",
     "cesr-ts": "2.2.1",
     "effection": "3.6.0",
     "keri-ts": "2.2.11",
@@ -22,11 +22,11 @@
   },
   "devDependencies": {
     "@playwright/test": "1.62.1",
-    "@types/node": "25.9.6",
+    "@types/node": "24.19.5",
     "@types/react": "19.2.18",
     "@types/react-dom": "19.2.7",
     "@vitejs/plugin-react": "6.1.1",
     "typescript": "7.0.2",
-    "vite": "8.2.2"
+    "vite": "8.4.5"
   }
 }

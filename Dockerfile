@@ -1,6 +1,6 @@
 # Runtime and dependency changes require reviewed lockfile and CI evidence.
-FROM denoland/deno:2.9.8@sha256:a0d88a7fcbd44f062cba2748e19df67d30290ad12aa203c7c1e0b12462c483f0 AS deno
-FROM node:25.9.0-bookworm-slim@sha256:81db02c4b671288a03915da9534dbd54f96d0e7c24d80ccc54f5b36b2e684370 AS tooling
+FROM denoland/deno:2.9.10@sha256:1a0ab94dea00a082299e85063c19ffb821ab797f3c5f7539212a866bb1ebe34c AS deno
+FROM node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS tooling
 COPY --from=deno /usr/bin/deno /usr/local/bin/deno
 RUN apt-get update && apt-get install -y --no-install-recommends python3 git ca-certificates curl && rm -rf /var/lib/apt/lists/*
 ENV DENO_DIR=/opt/deno-cache

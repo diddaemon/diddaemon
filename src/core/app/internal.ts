@@ -125,9 +125,21 @@ export function signInternal(
 /**
  * A role's health answer: its own `body`, with status 503 (and `gateway: "refused"`) while the
  * gateway announces an AID other than the one the role pinned, so a lost or replaced gateway
- * identity is visible to whoever reads the role's health.
+ * identity is visible to whoever reads the role's health; and with status 503 (and
+ * `reports: "stalled"`) while the role's report stage finishes no pass, so the gateway's
+ * `/readyz` fails instead of operations waiting on reports that are never sent.
  */
-export function healthResponse(body: object, internal: RoleInternal | undefined): Response {
-  if (internal?.peers.state("gateway") !== "refused") return Response.json(body);
-  return Response.json({ ...body, gateway: "refused" }, { status: 503 });
+export function healthResponse(
+  body: object,
+  internal: RoleInternal | undefined,
+  reportsStalled = false,
+): Response {
+  const refused = internal?.peers.state("gateway") === "refused";
+  if (!refused && !reportsStalled) return Response.json(body);
+  const unhealthy = {
+    ...body,
+    ...(refused ? { gateway: "refused" } : {}),
+    ...(reportsStalled ? { reports: "stalled" } : {}),
+  };
+  return Response.json(unhealthy, { status: 503 });
 }

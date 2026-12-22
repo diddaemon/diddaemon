@@ -4,7 +4,7 @@
  * no Unit of Work open. Memory engines; a `WatchedDatabase` stands where a network call would be.
  */
 import { strict as assert } from "node:assert";
-import { call, type Operation, run, scoped } from "effection";
+import { call, type Operation, run, scoped, spawn } from "effection";
 import { InProcessGatewayReports } from "../src/adapters/in-process/gateway-reports.ts";
 import {
   applyReport,
@@ -32,7 +32,15 @@ import { newAccount, publicEdge, viewIn, writeIn } from "./ports/harness.ts";
 import { MemoryDatabase, MemoryRoleDatabase } from "./support/memory/database.ts";
 import { steppedClock, WatchedDatabase } from "./support/watched.ts";
 import { openOperation } from "../src/core/app/open-operation.ts";
-import { putIfChanged, sendPending } from "../src/core/app/role-reports.ts";
+import {
+  putIfChanged,
+  type ReportPulse,
+  REPORTS_STALLED_MS,
+  reportsStalled,
+  runReports,
+  sendPending,
+} from "../src/core/app/role-reports.ts";
+import { healthResponse } from "../src/core/app/internal.ts";
 
 const TENANT = "default";
 const GRACE = 60_000;
@@ -1175,4 +1183,30 @@ Deno.test("a proposal that records what the account already holds writes no acco
     yield* applyReport({ db }, custody, id, { seq: 3, body: { ...body, step: "settle" } });
     assert.deepEqual(assigned, [GROUP], "the root was written once");
   });
+});
+
+Deno.test("a report stage whose pass never settles turns the role's health to 503", async () => {
+  await run(function* () {
+    const clock = steppedClock();
+    const pulse: ReportPulse = {};
+    // A store that never opens a Unit of Work, as a pool that never hands over a connection.
+    const never = <T>(): Operation<T> => call(() => new Promise<T>(() => {}));
+    const stuck: RoleDatabase = { view: never, write: never };
+    const { reports } = gateway(() => 0, []);
+    yield* spawn(() => runReports({ db: stuck, clock, reports, pulse }));
+    const health = () =>
+      healthResponse({ role: "custody" }, undefined, reportsStalled(pulse, clock.now()));
+
+    clock.advance(REPORTS_STALLED_MS);
+    assert.equal(health().status, 200, "a pass may take this long");
+    clock.advance(1);
+    const stalled = health();
+    assert.equal(stalled.status, 503);
+    assert.deepEqual(yield* call(() => stalled.json()), { role: "custody", reports: "stalled" });
+  });
+});
+
+Deno.test("a role that runs no report stage is not stalled", () => {
+  assert.equal(reportsStalled(undefined, new Date()), false);
+  assert.equal(reportsStalled({}, new Date()), false);
 });

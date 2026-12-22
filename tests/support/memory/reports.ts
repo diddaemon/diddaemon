@@ -13,6 +13,7 @@ export class MemoryReportStore implements ReportStore {
   put(report: NewReport, writtenAt: Date): Promise<{ seq: number; written: boolean }> {
     const previous = this.state.reports.get(report.subject);
     if (previous?.terminal) return Promise.resolve({ seq: previous.seq, written: false });
+    const owed = previous !== undefined && previous.seq > previous.sentSeq;
     const seq = ++this.state.reportSeq;
     this.state.reports.set(report.subject, {
       ...report,
@@ -20,7 +21,7 @@ export class MemoryReportStore implements ReportStore {
       sentSeq: previous?.sentSeq ?? 0,
       attempts: 0,
       notBefore: null,
-      writtenAt,
+      writtenAt: owed ? previous.writtenAt : writtenAt,
     });
     return Promise.resolve({ seq, written: true });
   }

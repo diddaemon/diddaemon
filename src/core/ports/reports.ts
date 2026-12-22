@@ -62,7 +62,10 @@ export interface ReportStore extends ReportReads {
    * has afterwards. A subject whose row holds a terminal report keeps it: a later report of any
    * kind is not written (`written` is false, `seq` is the terminal one's), so a late progress
    * report cannot destroy an outcome that is not yet sent, and the first terminal report wins.
-   * A row written or replaced is dated `writtenAt`; a kept one keeps its date.
+   * A new row is dated `writtenAt`, and so is a replaced one whose older report was sent. A row
+   * replaced while its older report is still unsent keeps its date, so the date says how long the
+   * subject has owed the gateway a report however often the report changes. A kept terminal row
+   * keeps its date.
    */
   put(report: NewReport, writtenAt: Date): Promise<{ seq: number; written: boolean }>;
   /** Record that the gateway answered 2xx for `seq`; never lowers `sentSeq`. */

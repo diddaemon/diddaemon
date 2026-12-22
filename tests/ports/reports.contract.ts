@@ -254,14 +254,30 @@ export function reportStoreContract(adapter: string, make: MakeDatabase<RoleData
       },
     );
 
-    test("a replaced report is dated again; a kept terminal one keeps its date", function* (db) {
+    test("a report replaced while unsent keeps its date", function* (db) {
       const written = () =>
         viewIn(db, (q) => call(async () => (await q.reports.get("op-1"))?.writtenAt));
       yield* writeIn(db, (s) => call(() => s.reports.put(report("op-1", 1), NOW)));
       yield* writeIn(db, (s) => call(() => s.reports.put(report("op-1", 2), LATER)));
+      assert.deepEqual(yield* written(), NOW);
+      yield* writeIn(db, (s) => call(() => s.reports.put(report("op-1", 3, account, true), LATER)));
+      assert.deepEqual(yield* written(), NOW);
+    });
+
+    test("a report replaced after it was sent is dated again", function* (db) {
+      const written = () =>
+        viewIn(db, (q) => call(async () => (await q.reports.get("op-1"))?.writtenAt));
+      const first = yield* writeIn(db, (s) => call(() => s.reports.put(report("op-1", 1), NOW)));
+      yield* writeIn(db, (s) => call(() => s.reports.sent("op-1", first.seq)));
+      yield* writeIn(db, (s) => call(() => s.reports.put(report("op-1", 2), LATER)));
       assert.deepEqual(yield* written(), LATER);
-      yield* writeIn(db, (s) => call(() => s.reports.put(report("op-1", 3, account, true), NOW)));
-      yield* writeIn(db, (s) => call(() => s.reports.put(report("op-1", 4), LATER)));
+    });
+
+    test("a kept terminal report keeps its date", function* (db) {
+      const written = () =>
+        viewIn(db, (q) => call(async () => (await q.reports.get("op-1"))?.writtenAt));
+      yield* writeIn(db, (s) => call(() => s.reports.put(report("op-1", 1, account, true), NOW)));
+      yield* writeIn(db, (s) => call(() => s.reports.put(report("op-1", 2), LATER)));
       assert.deepEqual(yield* written(), NOW);
     });
   });

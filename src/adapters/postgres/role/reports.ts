@@ -43,7 +43,9 @@ export class PostgresReportStore implements ReportStore {
         ${writtenAt})
       ON CONFLICT (subject) DO UPDATE SET account_id = excluded.account_id,
         body = excluded.body, terminal = excluded.terminal, seq = nextval('report_seq'),
-        attempts = 0, not_before = NULL, written_at = excluded.written_at
+        attempts = 0, not_before = NULL,
+        written_at = CASE WHEN reports.seq > reports.sent_seq THEN reports.written_at
+          ELSE excluded.written_at END
         WHERE NOT reports.terminal
       RETURNING seq`;
     if (row) return { seq: Number(row.seq), written: true };

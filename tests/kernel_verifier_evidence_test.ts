@@ -6,6 +6,8 @@
  *
  * - The holder is never sent the revocation, yet its presentation after it is not admitted: the
  *   verifier's Unblind asks it to open the revocation the observer answered with.
+ * - The holder's wallet learns the revocation by itself when it reads the registry from the
+ *   observer's open route (`refreshCredentialStates`): its list then reads `revoked`.
  * - A re-check (`verify`) holds the disclosed state while the registry's head stays where the
  *   verifier verified it, reads `unknown` once the head moved past it, and a fresh disclosure (a
  *   new presentation) decides.
@@ -14,11 +16,11 @@
  */
 import { strict as assert } from "node:assert";
 import { concatBytes, Counter, Vrsn_2_0 } from "cesr";
-import { call, type Operation, run } from "effection";
+import { call, type Operation, run, sleep } from "effection";
 import { messagize } from "keri-ts/runtime";
 import { Wallet } from "@keri-ts/wallet";
 import { createWalletBaser } from "@keri-ts/wallet/lmdb";
-import { listCredentials } from "../src/client/credentials.ts";
+import { listCredentials, refreshCredentialStates } from "../src/client/credentials.ts";
 import type { Session } from "../src/client/session.ts";
 import { type Device, enroll, openWorld, SERVICE_ACCOUNT_B, withAgent } from "./helpers/kernel.ts";
 import { poll, present, receiveCredential, type Reply } from "./helpers/relay.ts";
@@ -35,6 +37,8 @@ function* evidenceWorld() {
   const wallet = new Wallet({ hby, registry: runtime.acdc!.store, exc: runtime.exc, db: walletDb });
   yield* call(() => wallet.recordAdmission(lane.grant, lane.admit, { consent: true }));
   const session = {
+    apiBase: world.origin,
+    tenant: "default",
     wallet: { hby, runtime, credentials: { list: () => wallet.inventory() } },
   } as unknown as Session;
   return {
@@ -46,6 +50,8 @@ function* evidenceWorld() {
     wallet,
     /** The wallet list's status of each held credential. */
     status: () => listCredentials(session).map((held) => held.status),
+    /** Read each held credential's registry from the observer; the ones that gave no evidence. */
+    refresh: () => call(() => refreshCredentialStates(session)),
     *close() {
       yield* walletDb.close(true);
       yield* device.close();
@@ -200,3 +206,43 @@ Deno.test({
     });
   },
 });
+
+Deno.test({
+  ...options,
+  name: "a holder's wallet that reads its registries from the observer lists a revoked " +
+    "credential as revoked, with no verifier asking",
+  fn: async () => {
+    await run(function* () {
+      const t = yield* evidenceWorld();
+      try {
+        // Issued: the observer's answer is the registry the wallet already holds.
+        yield* observed(t, "issued");
+        assert.deepEqual(yield* t.refresh(), []);
+        assert.deepEqual(t.status(), ["issued"]);
+
+        yield* revoke(t);
+        // No one sent the wallet the revocation.
+        assert.deepEqual(t.status(), ["issued"]);
+        yield* observed(t, "revoked");
+
+        // An observer that does not answer is named, and the wallet keeps what it learned.
+        yield* t.world.stopRegistry();
+        const [unread] = yield* t.refresh();
+        assert.equal(unread.registry, t.lane.registry);
+        assert.match(unread.reason, /^The observer /);
+        assert.deepEqual(t.status(), ["revoked"]);
+      } finally {
+        yield* t.close();
+      }
+    });
+  },
+});
+
+/** Refresh the wallet until its one credential reads `state`: the observer pulls on its cadence. */
+function* observed(t: Lane, state: "issued" | "revoked"): Operation<void> {
+  for (const start = Date.now(); Date.now() - start < 60_000; yield* sleep(250)) {
+    const unread = yield* t.refresh();
+    if (unread.length === 0 && t.status()[0] === state) return;
+  }
+  throw new Error(`timed out waiting for the wallet to read ${state}: ${t.status()}`);
+}

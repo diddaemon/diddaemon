@@ -10,6 +10,7 @@ import { run, sleep } from "effection";
 import { envelopeFromFrame, type Hab } from "keri-ts/runtime";
 import type { Capability } from "../account-profile.ts";
 import { readCredentialState, rootOpenings } from "../keri/credential-state.ts";
+import { observedChain } from "../keri/observation.ts";
 import {
   ACCOUNT_ALIAS,
   apiCall,
@@ -62,6 +63,11 @@ export interface Directory {
   schemas: CredentialSchema[];
   /** The issuers outside the tenant's participants that it trusts. */
   issuers: PinnedIssuer[];
+  /**
+   * The tenant's observer: `GET {observer}/registries/{registry}` answers anyone with the
+   * issuer's KEL and the registry's TEL as the observer holds them.
+   */
+  observer: string;
 }
 
 /** What a credential discloses, for display. */
@@ -93,8 +99,9 @@ export interface HeldCredential extends Disclosed {
   /**
    * The state the registry evidence this wallet holds opens to: what its latest update binding the
    * credential says, never how many updates the registry has. `unknown` when the wallet holds an
-   * update it cannot open or that does not verify. A revocation reaches the wallet only if someone
-   * sends it the issuer's update, so `issued` is the last state the wallet learned.
+   * update it cannot open or that does not verify. No one sends the wallet a revocation: it
+   * learns one when it reads the registry ({@link refreshCredentialStates}) or a verifier asks it
+   * to open it, so `issued` is the last state the wallet learned.
    */
   status: "issued" | "revoked" | "unknown";
 }
@@ -275,6 +282,57 @@ export function listCredentials(session: Session): HeldCredential[] {
       status: heldState(session, group, held.grant, node),
     };
   });
+}
+
+/** A held credential whose registry the tenant's observer gave no evidence of, and why. */
+export interface UnreadRegistry {
+  credential: string;
+  registry: string;
+  reason: string;
+}
+
+/**
+ * Read the registry of each held credential from the tenant's observer and take what it answers,
+ * the issuer's KEL and the registry's TEL, into the wallet's own store, which verifies it there.
+ * A revocation the issuer published is then in the wallet, and {@link listCredentials} reads
+ * `revoked`: the wallet opens the update from the registry root it holds. Call it before
+ * listing, as often as the list should follow the issuer.
+ *
+ * Resolves with the registries that gave no evidence (the observer did not answer, does not hold
+ * the registry yet, holds a stale observation, or answered with no chain); their credentials keep
+ * the state the wallet last learned. Rejects only when the tenant's directory cannot be read.
+ */
+export async function refreshCredentialStates(session: Session): Promise<UnreadRegistry[]> {
+  accountGroup(session);
+  const { observer } = await readDirectory(session.apiBase, session.tenant);
+  const unread: UnreadRegistry[] = [];
+  for (const held of session.wallet.credentials.list().held) {
+    const node = grantedNode(session, held.grant);
+    const registry = node.regid!;
+    const evidence = await observedRegistry(observer, node.issuer!, registry);
+    if (evidence.kind === "refused") {
+      unread.push({ credential: node.said!, registry, reason: evidence.reason });
+      continue;
+    }
+    await run(() => session.wallet.runtime.reactor.processBytes(evidence.stream));
+  }
+  return unread;
+}
+
+/** One read of `registry` from the observer, narrowed to the issuer's KEL and its own events. */
+async function observedRegistry(observer: string, issuer: string, registry: string) {
+  const refused = (reason: string) => ({ kind: "refused" as const, reason });
+  let response: Response;
+  try {
+    response = await fetch(`${observer}/registries/${registry}`);
+  } catch (error) {
+    return refused(`The observer did not answer: ${(error as Error).message}`);
+  }
+  if (!response.ok) {
+    const text = (await response.text()).slice(0, 200);
+    return refused(`The observer answered ${response.status}: ${text}`);
+  }
+  return observedChain(new Uint8Array(await response.arrayBuffer()), issuer, registry);
 }
 
 /**

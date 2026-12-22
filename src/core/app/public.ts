@@ -34,6 +34,11 @@ export interface Directory {
   participants: Participant[];
   schemas: ReturnType<typeof schemaView>[];
   issuers: DirectoryIssuer[];
+  /**
+   * The tenant's observer: `GET {observer}/registries/{registry}` answers anyone with the
+   * issuer's KEL and the registry's TEL as the observer holds them.
+   */
+  observer: string;
 }
 
 /**
@@ -42,7 +47,8 @@ export interface Directory {
  * the account's own agent at `{agent URL}/oobi/{root}/agent/{agent AID}` (and, when it issues, its
  * root OOBI `{agent URL}/oobi/{root}` as `registry_oobi`); the schemas the tenant pinned with their
  * attribute fields (dot paths of string leaves) and the tenant's data OOBI serving each; and the
- * issuers the tenant pinned, by AID, name and OOBI. Refuses an unknown tenant. Unsigned.
+ * issuers the tenant pinned, by AID, name and OOBI; and the tenant's observer, where a wallet reads
+ * the registries of the credentials it holds. Refuses an unknown tenant. Unsigned.
  */
 export function* readDirectory(
   services: Pick<Services, "db" | "urls">,
@@ -71,6 +77,7 @@ export function* readDirectory(
     })),
     schemas: found.schemas.map((schema) => schemaView(urls.origin, tenant, schema)),
     issuers: found.issuers.map(({ aid, name, oobi }) => ({ aid, name, oobi })),
+    observer: `${urls.roles.registry}/${tenant}/observer`,
   };
 }
 

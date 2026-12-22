@@ -44,15 +44,33 @@ export type ObservedAnswer =
 
 /**
  * Check `evidence`, an observer's answer for `regid` naming `head` as the registry's head
- * ({@link OBSERVED_HEAD}): it must parse, carry the registry's inception and an unbroken update
- * chain from it (each update's ordinal and prior), and end at `head`. Every other frame is dropped:
- * nothing but the issuer's own KEL and this registry's events enters the verifier's store.
+ * ({@link OBSERVED_HEAD}): it must be a chain ({@link observedChain}) that ends at `head`.
  */
 export function observedAnswer(
   evidence: Uint8Array,
   issuer: string,
   regid: string,
   head: string | null,
+): ObservedAnswer {
+  const checked = observedChain(evidence, issuer, regid);
+  if (checked.kind === "refused") return checked;
+  const last = checked.updates.at(-1)?.said ?? regid;
+  if (head !== last) {
+    return { kind: "refused", reason: `The answer ends at ${last}, not at its head ${head}` };
+  }
+  return checked;
+}
+
+/**
+ * Check `evidence`, an observer's answer for `regid`: it must parse, and carry the registry's
+ * inception and an unbroken update chain from it (each update's ordinal and prior). Every other
+ * frame is dropped: nothing but the issuer's own KEL and this registry's events enters the
+ * reader's store, which verifies them there.
+ */
+export function observedChain(
+  evidence: Uint8Array,
+  issuer: string,
+  regid: string,
 ): ObservedAnswer {
   let frames: CesrFrame[];
   try {
@@ -67,10 +85,6 @@ export function observedAnswer(
   const chain = updates.map(({ body }) => body as SerderACDC);
   if (!linked(regid, chain)) {
     return { kind: "refused", reason: "The answer's updates are no chain" };
-  }
-  const last = chain.at(-1)?.said ?? regid;
-  if (head !== last) {
-    return { kind: "refused", reason: `The answer ends at ${last}, not at its head ${head}` };
   }
   const stream = concatBytes(
     Counter.makeGVC(Vrsn_2_0),

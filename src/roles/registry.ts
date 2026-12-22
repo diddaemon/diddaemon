@@ -8,6 +8,8 @@
  *   and answers its observer's `tels/bulk` pulls.
  * - The **observer** (`@keri-ts/observer`) pulls its registrar over HTTPS on its own cadence and
  *   answers the tenant's verifiers' `tels` queries with the issuer's KEL and the registry's TEL.
+ *   Anyone reads one registry of it at `GET {observer}/registries/{regid}`, as a holder's wallet
+ *   does to learn a revocation: public evidence, with no opening.
  *
  * Enrolment is data read on a tock, not a callback. Each component reads the tenant's service
  * agents from `AgentRegistry.ofTenant` in a view of its own and makes its allowlist that set: the
@@ -86,6 +88,7 @@ import { agencyKey, keystoreSecrets } from "../agency/keys.ts";
 import { useHabery } from "../agency/keystore.ts";
 import { kramConfig, type KramWindows } from "../keri/kram.ts";
 import { kel } from "../kernel/keri.ts";
+import { observationRequest } from "../keri/observation.ts";
 
 const ROLE = "registry";
 /** How often each component reads its tenant's agents again, and the role its tenants. */
@@ -282,7 +285,26 @@ function* serveComponent(
     yield* call(async () => await request.body?.cancel());
     return new Response("The observer has no HTTPS source to pull", { status: 503 });
   }
+  const read = request.method === "GET" && EVIDENCE.exec(new URL(request.url).pathname);
+  if (read) return yield* serveEvidence(registry.observer.hab, observer, read[1]);
   return yield* call(() => observer.handle(request));
+}
+
+/** The observer's open read of one registry: `GET {observer}/registries/{regid}`. */
+const EVIDENCE = /^\/registries\/([A-Za-z0-9_-]{44})$/;
+
+/**
+ * Answer anyone with what the observer holds of the registry `regid`: the issuer's KEL and the
+ * registry's TEL, public evidence that carries no opening, so a holder's wallet can learn a
+ * revocation no one sent it. The answer is the one a tenant's verifier gets: the role asks its
+ * own Observer as the observer's signing identifier, which is always one of its readers
+ * ({@link PulledObserver}), so the freshness and completeness rules stay keri-ts's (200 with the
+ * evidence and the head it ends at, 404 for a registry the observer does not hold, 503 while its
+ * observation is pending or stale).
+ */
+function* serveEvidence(hab: Hab, observer: Observer, regid: string): Operation<Response> {
+  const query = new Request("http://observer.invalid/", observationRequest(hab, regid));
+  return yield* call(() => observer.handle(query));
 }
 
 /**
@@ -461,7 +483,8 @@ class PulledObserver {
   #build(urls: readonly string[]): Observer {
     return new Observer(this.parts.runtime.protocol, this.parts.runtime.acdc!.store, this.records, {
       sources: urls.map((url) => ({ url, ...trustFor(this.source, url) })),
-      readers: [...this.#readers],
+      // The observer itself reads for the role's open evidence route ({@link serveEvidence}).
+      readers: [this.parts.hab.pre, ...this.#readers],
     });
   }
 

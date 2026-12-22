@@ -7,7 +7,7 @@ import type { Clock } from "../core/ports/clock.ts";
 import type { GatewayReports } from "../core/ports/gateway-reports.ts";
 import type { RoleDatabase } from "../core/ports/role-stores.ts";
 import { readView } from "../core/ports/unit-of-work.ts";
-import { type ReportPulse, runReports } from "../core/app/role-reports.ts";
+import { runReports } from "../core/app/role-reports.ts";
 import { type AccountRef, createsAgent, pruneEnded } from "../core/app/role-intake.ts";
 
 /** How many accounts wait on the feed before an accepting request is held. */
@@ -24,8 +24,6 @@ export interface RoleNetworkOptions<S> {
   feed: Connection<AccountRef>;
   reports: GatewayReports;
   clock: Clock;
-  /** The report stage's beat, which the role's `/health` reads. */
-  reportPulse?: ReportPulse;
 }
 
 /**
@@ -37,9 +35,9 @@ export interface RoleNetworkOptions<S> {
  * never opening an Agent. Runs until the caller's scope ends.
  */
 export function* runRoleNetwork<S>(options: RoleNetworkOptions<S>): Operation<void> {
-  const { tenancy, roleDb, feed, reports, clock, reportPulse: pulse } = options;
+  const { tenancy, roleDb, feed, reports, clock } = options;
   yield* spawn(() => feedAgents(tenancy, feed, clock));
-  yield* spawn(() => runReports({ db: roleDb, clock, reports, pulse }));
+  yield* spawn(() => runReports({ db: roleDb, clock, reports }));
   yield* spawn(() => feedOpenItems(roleDb, feed));
   yield* spawn(() => pruneEnded(roleDb, clock));
 }

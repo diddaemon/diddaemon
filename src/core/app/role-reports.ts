@@ -11,7 +11,7 @@ import {
   type ReportAnswer,
   type ReportBody,
 } from "../ports/gateway-reports.ts";
-import type { NewReport, StoredReport } from "../ports/reports.ts";
+import type { NewReport, StoredReport, UnsentReports } from "../ports/reports.ts";
 import type { RoleDatabase, RoleStores } from "../ports/role-stores.ts";
 import { commit, readView, unitOfWork } from "../ports/unit-of-work.ts";
 
@@ -20,25 +20,64 @@ export interface ReportServices {
   db: RoleDatabase;
   clock: Clock;
   reports: GatewayReports;
-  /** Where {@link runReports} notes each pass it finishes, for the role's health. */
-  pulse?: ReportPulse;
-}
-
-/** When a role's report stage last finished a pass, or started; unset while it is not running. */
-export interface ReportPulse {
-  beat?: Date;
 }
 
 /**
- * How long the report stage may go without finishing a pass before it counts as stalled. A pass
- * runs every 250 ms and each send gives up after 5 s, so a minute of silence is not a slow pass.
+ * How long a report may stay unsent before its role is unhealthy. A send normally takes under a
+ * second, the longest backoff is 30 s and an enrollment has 15 minutes. A pass sends one report
+ * after another, so a very long pass of slow sends that all succeed can leave its last reports
+ * unsent this long too.
  */
-export const REPORTS_STALLED_MS = 60_000;
+export const UNSENT_REPORT_MS = 120_000;
 
-/** True when the report stage runs but has not finished a pass for {@link REPORTS_STALLED_MS}. */
-export function reportsStalled(pulse: ReportPulse | undefined, now: Date): boolean {
-  const beat = pulse?.beat;
-  return beat !== undefined && now.getTime() - beat.getTime() > REPORTS_STALLED_MS;
+/** What a role's health says of its reports when they are not going out, or cannot be read. */
+export type ReportsFault =
+  | { reports: "unsent"; unsentSeconds: number }
+  | { reports: "unreadable" };
+
+/**
+ * Whether the reports a role owes the gateway are going out, read from its store each time it is
+ * asked. It logs one line when a report is first overdue and one when none is any more.
+ */
+export class ReportsHealth {
+  /** What was unsent when a report was first found overdue; unset while none is. */
+  #overdue?: UnsentReports;
+
+  constructor(private readonly db: RoleDatabase, private readonly clock: Clock) {}
+
+  /** The fault to answer with, or undefined while the reports are going out. */
+  *check(): Operation<ReportsFault | undefined> {
+    const db = this.db;
+    let unsent: UnsentReports | undefined;
+    try {
+      unsent = yield* scoped(function* () {
+        const q = yield* readView(db);
+        return yield* call(() => q.reports.unsent());
+      });
+    } catch {
+      return { reports: "unreadable" };
+    }
+    const age = unsent ? this.clock.now().getTime() - unsent.oldest.writtenAt.getTime() : 0;
+    if (unsent && age > UNSENT_REPORT_MS) {
+      if (!this.#overdue) {
+        this.#overdue = unsent;
+        console.error(
+          `reports are not reaching the gateway: ${unsent.count} unsent, the oldest of ` +
+            unsent.oldest.subject,
+        );
+      }
+      return { reports: "unsent", unsentSeconds: Math.floor(age / 1000) };
+    }
+    if (this.#overdue) {
+      const { count, oldest } = this.#overdue;
+      console.error(
+        `reports are reaching the gateway again: ${count} had been unsent, the oldest of ` +
+          oldest.subject,
+      );
+      this.#overdue = undefined;
+    }
+    return undefined;
+  }
 }
 
 /** Send one stored report to the route its body belongs to: a fact, or an operation's report. */
@@ -160,21 +199,14 @@ export function* putIfChanged(
   return (yield* call(() => stores.reports.put(report, now))).written;
 }
 
-/**
- * A role's report stage: a pass every `tockMs`, for as long as the caller's scope lives. Each
- * finished pass, failed or not, beats `services.pulse`: a pass that never settles sends nothing
- * and logs nothing, so the role's health is where it shows.
- */
+/** A role's report stage: a pass every `tockMs`, for as long as the caller's scope lives. */
 export function* runReports(services: ReportServices, tockMs = 250): Operation<never> {
-  const { pulse, clock } = services;
-  if (pulse) pulse.beat = clock.now();
   while (true) {
     try {
       yield* sendPending(services);
     } catch (error) {
       console.error("report pass failed", error instanceof Error ? error.message : error);
     }
-    if (pulse) pulse.beat = clock.now();
     yield* sleep(tockMs);
   }
 }

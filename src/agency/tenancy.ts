@@ -12,7 +12,7 @@ import type { GatewayReads } from "../core/ports/gateway-reads.ts";
 import type { RoleDatabase } from "../core/ports/role-stores.ts";
 import type { KramWindows } from "../keri/kram.ts";
 import { type Clock, systemClock } from "../core/ports/clock.ts";
-import { type ReportPulse, reportsStalled } from "../core/app/role-reports.ts";
+import { ReportsHealth } from "../core/app/role-reports.ts";
 import { base64ToBytes, bytesToBase64 } from "../keri/bytes.ts";
 import { readView } from "../core/ports/unit-of-work.ts";
 import {
@@ -69,8 +69,6 @@ export interface TenancyOptions<S> {
   intake?: RoleIntake;
   /** The role's own store: its map of agents, its inbox and the reports it owes the gateway. */
   roleDb: RoleDatabase;
-  /** The beat of the role's report stage; `/health` answers 503 once it stalls. */
-  reportPulse?: ReportPulse;
   /** What the role reads of the gateway by signed request: its Agents' schemas and stages. */
   gatewayReads: GatewayReads;
 }
@@ -241,16 +239,14 @@ export function useTenancy<S>(options: TenancyOptions<S>): Operation<Tenancy<S>>
         open: agencies.reduce((n, health) => n + health.open, 0),
       };
     };
+    const reportsHealth = new ReportsHealth(options.roleDb, options.clock ?? systemClock);
     // The tenant segment is looked up, never parsed: a name with no Agency here is 404.
     const path = new RegExp(`^/keri/${role}/([^/]+)/([A-Za-z0-9_-]{44})(/.*)?$`);
     const server = Deno.serve(
       { hostname: "127.0.0.1", port: options.port, onListen() {} },
       (request) => {
         const url = new URL(request.url);
-        if (url.pathname === "/health") {
-          const stalled = reportsStalled(options.reportPulse, (options.clock ?? systemClock).now());
-          return healthResponse(health(), options.internal, stalled);
-        }
+        if (url.pathname === "/health") return scope.run(serveHealth);
         if (isInternalPath(url.pathname)) return scope.run(() => serveInternal(request));
         const match = path.exec(url.pathname);
         const agency = match && slots.get(match[1])?.agency;
@@ -259,6 +255,12 @@ export function useTenancy<S>(options: TenancyOptions<S>): Operation<Tenancy<S>>
         return agency.serve(request, match[2], match[3] ?? "");
       },
     );
+
+    /** The role's health: its Agencies' counts, unless its peer or its reports are at fault. */
+    function* serveHealth(): Operation<Response> {
+      const fault = yield* reportsHealth.check();
+      return healthResponse(health(), options.internal, fault);
+    }
 
     /** The internal surface: the identity publications and the gateway's signed requests. */
     function* serveInternal(request: Request): Operation<Response> {

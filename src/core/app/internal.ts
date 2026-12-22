@@ -2,6 +2,7 @@ import { Verfer } from "cesr";
 import { call, type Operation } from "effection";
 import { type InternalCaller, type InternalPeers, PeerRefused } from "./peers.ts";
 import type { Clock } from "../ports/clock.ts";
+import type { ReportsFault } from "./role-reports.ts";
 import type { IdentityPublication } from "../ports/peer-keys.ts";
 import {
   HttpSignatureError,
@@ -125,21 +126,17 @@ export function signInternal(
 /**
  * A role's health answer: its own `body`, with status 503 (and `gateway: "refused"`) while the
  * gateway announces an AID other than the one the role pinned, so a lost or replaced gateway
- * identity is visible to whoever reads the role's health; and with status 503 (and
- * `reports: "stalled"`) while the role's report stage finishes no pass, so the gateway's
- * `/readyz` fails instead of operations waiting on reports that are never sent.
+ * identity is visible to whoever reads the role's health; and with status 503 and the
+ * `reportsFault` while the reports it owes the gateway are not going out, so the gateway's
+ * `/readyz` fails instead of operations waiting on reports that never arrive.
  */
 export function healthResponse(
   body: object,
   internal: RoleInternal | undefined,
-  reportsStalled = false,
+  reportsFault?: ReportsFault,
 ): Response {
   const refused = internal?.peers.state("gateway") === "refused";
-  if (!refused && !reportsStalled) return Response.json(body);
-  const unhealthy = {
-    ...body,
-    ...(refused ? { gateway: "refused" } : {}),
-    ...(reportsStalled ? { reports: "stalled" } : {}),
-  };
+  if (!refused && !reportsFault) return Response.json(body);
+  const unhealthy = { ...body, ...(refused ? { gateway: "refused" } : {}), ...reportsFault };
   return Response.json(unhealthy, { status: 503 });
 }

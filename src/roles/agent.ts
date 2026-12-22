@@ -9,7 +9,6 @@ import { type RoleTenancyOptions, type Tenancy, useTenancy } from "../agency/ten
 import type { GatewayReads } from "../core/ports/gateway-reads.ts";
 import type { GatewayReports } from "../core/ports/gateway-reports.ts";
 import type { RoleDatabase } from "../core/ports/role-stores.ts";
-import type { ReportPulse } from "../core/app/role-reports.ts";
 import { accountFeed, runRoleNetwork } from "./network.ts";
 import type { ServiceAgent, ServiceAgentState } from "../agency/agent.ts";
 import { RoleIntake } from "../core/app/role-intake.ts";
@@ -131,10 +130,8 @@ export function* runServiceAgents(
   const feed = accountFeed();
   const { roleDb, reports } = options;
   const intake = new RoleIntake({ role: "agent", db: roleDb, feed: feed.outlet });
-  const clock = options.clock ?? systemClock;
-  const reportPulse: ReportPulse = {};
-  const tenancy = yield* useServiceAgents({ ...options, intake, reportPulse });
-  yield* spawn(() => reconcileAuthorizedEdges(tenancy, roleDb, clock));
-  yield* runRoleNetwork({ tenancy, roleDb, feed, reports, clock, reportPulse });
+  const tenancy = yield* useServiceAgents({ ...options, intake });
+  yield* spawn(() => reconcileAuthorizedEdges(tenancy, roleDb, options.clock ?? systemClock));
+  yield* runRoleNetwork({ tenancy, roleDb, feed, reports, clock: options.clock ?? systemClock });
   return tenancy;
 }

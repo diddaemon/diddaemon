@@ -61,7 +61,7 @@ services:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }
   postgres:
-    image: postgres:17-bookworm@sha256:051f7b7b3abdd564d5d1bd1e8c4b9c1b6e77087d1dd22020ede611c096a272e0
+    image: postgres:17-bookworm@sha256:b05ed042e6779f57c6a9b67eb475035c254a7ac8b6dfb1280491aa5bd83da3b8
     restart: unless-stopped
     environment:
       POSTGRES_DB: diddaemon

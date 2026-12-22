@@ -31,8 +31,10 @@ function currentState(net: Net, work: Work) {
  * `revoked` to the credential's registry and anchor it, unless its state already reads revoked.
  * The update's opening is derived from the registry root, as the issuance's was, so the holder
  * that holds the root can open it for a verifier. A rerun restages the same pending update
- * (authoring.ts:140) and reuses its anchor. The holder learns the anchoring event when a
- * verifier's Unblind query names it: keri-ts holds the query and asks for the issuer's KEL.
+ * (authoring.ts:140) and reuses its anchor. No one sends the holder the update: its wallet reads
+ * the registry from its tenant's observer (`refreshCredentialStates`, src/client/credentials.ts),
+ * or learns the anchoring event when a verifier's Unblind query names it: keri-ts holds the query
+ * and asks for the issuer's KEL.
  */
 export function* revocationAnchor(net: Net, work: Work): Operation<Step> {
   const l = net.lane;

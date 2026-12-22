@@ -550,7 +550,7 @@ function put(db: RoleDatabase, subject: string, body: ReportBody) {
         account: "aaaaaaaa-0000-4000-8000-000000000001",
         body,
         terminal: body.type === "outcome",
-      })).seq
+      }, steppedClock().now())).seq
     ));
 }
 
@@ -725,7 +725,8 @@ Deno.test("an unsent settled report replaced by a later one still delivers settl
     const write = (body: ReportBody) =>
       writeIn(
         roleDb,
-        (s) => putIfChanged(s, { subject: id, account: ACCOUNT, body, terminal: false }),
+        (s) =>
+          putIfChanged(s, { subject: id, account: ACCOUNT, body, terminal: false }, clock.now()),
       );
 
     assert.equal(yield* write(settled), true);

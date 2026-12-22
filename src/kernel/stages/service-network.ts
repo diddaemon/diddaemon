@@ -132,7 +132,11 @@ export function* report(net: Net, work: Work): Operation<void> {
         if (work.decision && !work.decisionKept) {
           yield* call(() => s.decisions.put(operation, account, work.decision!));
         }
-        yield* putIfChanged(s, { subject: operation, account, body, terminal: false });
+        yield* putIfChanged(
+          s,
+          { subject: operation, account, body, terminal: false },
+          net.clock.now(),
+        );
         yield* commit(s);
       });
       if (work.decision) work.decisionKept = true;
@@ -184,7 +188,11 @@ function* finish(net: Net, work: Work, end: End): Operation<void> {
         const s = yield* unitOfWork(net.db);
         yield* call(() => s.inbox.end(operation, net.clock.now()));
         yield* call(() => s.decisions.drop(operation));
-        yield* putIfChanged(s, { subject: operation, account, body, terminal: true });
+        yield* putIfChanged(
+          s,
+          { subject: operation, account, body, terminal: true },
+          net.clock.now(),
+        );
         yield* commit(s);
       });
       break;

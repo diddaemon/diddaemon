@@ -17,7 +17,7 @@ const report = (subject: string, body: unknown, owner = account, terminal = fals
 });
 
 /** The `seq` a report was written at. */
-const putSeq = async (reports: ReportStore, r: NewReport) => (await reports.put(r)).seq;
+const putSeq = async (reports: ReportStore, r: NewReport) => (await reports.put(r, NOW)).seq;
 
 /** A role's outgoing reports, whatever the engine. */
 export function reportStoreContract(adapter: string, make: MakeDatabase<RoleDatabase>) {
@@ -39,6 +39,7 @@ export function reportStoreContract(adapter: string, make: MakeDatabase<RoleData
         sentSeq: 0,
         attempts: 0,
         notBefore: null,
+        writtenAt: NOW,
       });
       assert.ok(seq > 0);
       assert.equal(yield* viewIn(db, (q) => call(() => q.reports.get("unknown"))), undefined);
@@ -169,12 +170,12 @@ export function reportStoreContract(adapter: string, make: MakeDatabase<RoleData
     test("a terminal report is not replaced by a later progress report", function* (db) {
       const outcome = yield* writeIn(
         db,
-        (s) => call(() => s.reports.put(report("op-1", { type: "outcome" }, account, true))),
+        (s) => call(() => s.reports.put(report("op-1", { type: "outcome" }, account, true), NOW)),
       );
       assert.equal(outcome.written, true);
       const late = yield* writeIn(
         db,
-        (s) => call(() => s.reports.put(report("op-1", { type: "progress" }))),
+        (s) => call(() => s.reports.put(report("op-1", { type: "progress" }), NOW)),
       );
       assert.deepEqual(late, { seq: outcome.seq, written: false });
       const got = yield* viewIn(db, (q) => call(() => q.reports.get("op-1")));
@@ -189,11 +190,11 @@ export function reportStoreContract(adapter: string, make: MakeDatabase<RoleData
     test("the first terminal report wins over a second", function* (db) {
       const first = yield* writeIn(
         db,
-        (s) => call(() => s.reports.put(report("op-1", { type: "outcome" }, account, true))),
+        (s) => call(() => s.reports.put(report("op-1", { type: "outcome" }, account, true), NOW)),
       );
       const second = yield* writeIn(
         db,
-        (s) => call(() => s.reports.put(report("op-1", { type: "failure" }, account, true))),
+        (s) => call(() => s.reports.put(report("op-1", { type: "failure" }, account, true), NOW)),
       );
       assert.deepEqual(second, { seq: first.seq, written: false });
       const got = yield* viewIn(db, (q) => call(() => q.reports.get("op-1")));
@@ -203,11 +204,11 @@ export function reportStoreContract(adapter: string, make: MakeDatabase<RoleData
     test(
       "a progress report replaces a progress report, and a terminal replaces progress",
       function* (db) {
-        yield* writeIn(db, (s) => call(() => s.reports.put(report("op-1", 1))));
-        const second = yield* writeIn(db, (s) => call(() => s.reports.put(report("op-1", 2))));
+        yield* writeIn(db, (s) => call(() => s.reports.put(report("op-1", 1), NOW)));
+        const second = yield* writeIn(db, (s) => call(() => s.reports.put(report("op-1", 2), NOW)));
         const last = yield* writeIn(
           db,
-          (s) => call(() => s.reports.put(report("op-1", 3, account, true))),
+          (s) => call(() => s.reports.put(report("op-1", 3, account, true), NOW)),
         );
         assert.deepEqual([second.written, last.written], [true, true]);
         const got = yield* viewIn(db, (q) => call(() => q.reports.get("op-1")));
@@ -218,12 +219,50 @@ export function reportStoreContract(adapter: string, make: MakeDatabase<RoleData
     test("a subject whose terminal report was acknowledged may be written again", function* (db) {
       const first = yield* writeIn(
         db,
-        (s) => call(() => s.reports.put(report("op-1", 1, account, true))),
+        (s) => call(() => s.reports.put(report("op-1", 1, account, true), NOW)),
       );
       yield* writeIn(db, (s) => call(() => s.reports.acknowledge("op-1", first.seq)));
-      const again = yield* writeIn(db, (s) => call(() => s.reports.put(report("op-1", 2))));
+      const again = yield* writeIn(db, (s) => call(() => s.reports.put(report("op-1", 2), NOW)));
       assert.equal(again.written, true);
       assert.ok(again.seq > first.seq);
+    });
+
+    test(
+      "unsent counts the reports still owed and names the one written longest ago",
+      function* (db) {
+        const unsent = () => viewIn(db, (q) => call(() => q.reports.unsent()));
+        assert.equal(yield* unsent(), undefined);
+        const seqs = yield* writeIn(db, (s) =>
+          call(async () => ({
+            later: (await s.reports.put(report("op-1", 1), LATER)).seq,
+            earlier: (await s.reports.put(report("op-2", 2), NOW)).seq,
+          })));
+        assert.deepEqual(yield* unsent(), {
+          count: 2,
+          oldest: { subject: "op-2", writtenAt: NOW },
+        });
+        // A report in backoff is still owed.
+        yield* writeIn(db, (s) => call(() => s.reports.failed("op-2", seqs.earlier, LATER)));
+        assert.equal((yield* unsent())?.count, 2);
+        yield* writeIn(db, (s) => call(() => s.reports.sent("op-2", seqs.earlier)));
+        assert.deepEqual(yield* unsent(), {
+          count: 1,
+          oldest: { subject: "op-1", writtenAt: LATER },
+        });
+        yield* writeIn(db, (s) => call(() => s.reports.sent("op-1", seqs.later)));
+        assert.equal(yield* unsent(), undefined);
+      },
+    );
+
+    test("a replaced report is dated again; a kept terminal one keeps its date", function* (db) {
+      const written = () =>
+        viewIn(db, (q) => call(async () => (await q.reports.get("op-1"))?.writtenAt));
+      yield* writeIn(db, (s) => call(() => s.reports.put(report("op-1", 1), NOW)));
+      yield* writeIn(db, (s) => call(() => s.reports.put(report("op-1", 2), LATER)));
+      assert.deepEqual(yield* written(), LATER);
+      yield* writeIn(db, (s) => call(() => s.reports.put(report("op-1", 3, account, true), NOW)));
+      yield* writeIn(db, (s) => call(() => s.reports.put(report("op-1", 4), LATER)));
+      assert.deepEqual(yield* written(), NOW);
     });
   });
 }

@@ -105,15 +105,16 @@ function* authorizedEdges(agent: AgentCore): Operation<string[]> {
 export function* reportAuthorizedEdges(agent: AgentCore): Operation<void> {
   const edges = yield* authorizedEdges(agent);
   if (edges.length === 0) return;
-  const { account, tenant, aid } = agent;
+  const { account, tenant, aid, clock } = agent;
   yield* scoped(function* () {
     const s = yield* unitOfWork(agent.roleDb);
-    const written = yield* putIfChanged(s, {
+    const report = {
       subject: authorizationFactSubject(account),
       account,
       body: { type: "authorized", tenant, agent: aid, edges },
       terminal: false,
-    });
+    };
+    const written = yield* putIfChanged(s, report, clock.now());
     if (written) yield* commit(s);
   });
 }

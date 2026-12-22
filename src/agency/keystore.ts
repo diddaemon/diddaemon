@@ -152,12 +152,13 @@ function* recordAgent(options: KeystoreOptions, aid: string, creating: boolean):
     }
     // Queued at every opening, not only for a new row: the gateway answers a fact it holds
     // `stale`, and one restored older than this store learns the agent again.
-    const written = yield* putIfChanged(s, {
+    const report = {
       subject: agentFactSubject(account),
       account,
       body: { type: "agent", tenant, aid },
       terminal: true,
-    });
+    };
+    const written = yield* putIfChanged(s, report, options.clock.now());
     if (written || creating) yield* commit(s);
   });
 }

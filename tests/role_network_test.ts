@@ -97,7 +97,7 @@ Deno.test("a restart opens the Agent of each account with an open item once, and
             account: A,
             body: { type: "progress", tenant: "default", step: "registry" },
             terminal: false,
-          })
+          }, steppedClock().now())
         ));
       yield* delivered.operation;
       assert.deepEqual(sent.map((report) => report.operation), [subject]);

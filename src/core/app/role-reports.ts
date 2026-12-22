@@ -146,14 +146,18 @@ export function* sendPending(services: ReportServices): Operation<number> {
 /**
  * Write `report` as its subject's newest unless the subject's row already holds that state: a
  * stage reports only when the operation's whole state differs from the last report it wrote.
- * True when a row was written.
+ * `now` is the writer's clock, and dates the row. True when a row was written.
  */
-export function* putIfChanged(stores: RoleStores, report: NewReport): Operation<boolean> {
+export function* putIfChanged(
+  stores: RoleStores,
+  report: NewReport,
+  now: Date,
+): Operation<boolean> {
   const held = yield* call(() => stores.reports.get(report.subject));
   const same = held && canonical(held.body) === canonical(report.body) &&
     held.terminal === report.terminal;
   if (same) return false;
-  return (yield* call(() => stores.reports.put(report))).written;
+  return (yield* call(() => stores.reports.put(report, now))).written;
 }
 
 /**

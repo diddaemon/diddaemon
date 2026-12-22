@@ -1,11 +1,16 @@
-import type { NewReport, ReportStore, StoredReport } from "../../../src/core/ports/reports.ts";
+import type {
+  NewReport,
+  ReportStore,
+  StoredReport,
+  UnsentReports,
+} from "../../../src/core/ports/reports.ts";
 import type { RoleMemoryState } from "./state.ts";
 
 /** The reports over the memory engine's state. */
 export class MemoryReportStore implements ReportStore {
   constructor(private readonly state: RoleMemoryState) {}
 
-  put(report: NewReport): Promise<{ seq: number; written: boolean }> {
+  put(report: NewReport, writtenAt: Date): Promise<{ seq: number; written: boolean }> {
     const previous = this.state.reports.get(report.subject);
     if (previous?.terminal) return Promise.resolve({ seq: previous.seq, written: false });
     const seq = ++this.state.reportSeq;
@@ -15,6 +20,7 @@ export class MemoryReportStore implements ReportStore {
       sentSeq: previous?.sentSeq ?? 0,
       attempts: 0,
       notBefore: null,
+      writtenAt,
     });
     return Promise.resolve({ seq, written: true });
   }
@@ -33,6 +39,19 @@ export class MemoryReportStore implements ReportStore {
       )
     );
     return Promise.resolve(due.sort((a, b) => a.seq - b.seq));
+  }
+
+  unsent(): Promise<UnsentReports | undefined> {
+    const unsent = [...this.state.reports.values()].filter((report) => report.seq > report.sentSeq);
+    const [oldest] = unsent.sort((a, b) =>
+      a.writtenAt.getTime() - b.writtenAt.getTime() || a.seq - b.seq
+    );
+    return Promise.resolve(
+      oldest && {
+        count: unsent.length,
+        oldest: { subject: oldest.subject, writtenAt: oldest.writtenAt },
+      },
+    );
   }
 
   sent(subject: string, seq: number): Promise<void> {

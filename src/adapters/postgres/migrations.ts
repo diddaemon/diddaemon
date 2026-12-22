@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 export const MIGRATIONS = ["001_baseline.sql", "002_cross_tenant.sql"] as const;
 
 /** A role process's own migrations, in `migrations/role`, applied to the role's private schema. */
-export const ROLE_MIGRATIONS = ["001_role_baseline.sql"] as const;
+export const ROLE_MIGRATIONS = ["001_role_baseline.sql", "002_report_written_at.sql"] as const;
 
 /** Fresh baseline initialization, then later schema changes; no legacy schema support. */
 export class PostgresStore {

@@ -27,6 +27,15 @@ export interface StoredReport extends NewReport {
   attempts: number;
   /** The earliest the next send may start, or null for now. */
   notBefore: Date | null;
+  /** When the writer's clock said this `seq` was written. */
+  writtenAt: Date;
+}
+
+/** The reports a role still owes the gateway, whatever their backoff. */
+export interface UnsentReports {
+  count: number;
+  /** The subject of the one written longest ago, and when that was. */
+  oldest: { subject: string; writtenAt: Date };
 }
 
 /** What reads see of a role's reports. */
@@ -38,6 +47,8 @@ export interface ReportReads {
    * sent in order.
    */
   pending(now: Date): Promise<StoredReport[]>;
+  /** The reports not yet sent, or undefined when the role owes none. */
+  unsent(): Promise<UnsentReports | undefined>;
 }
 
 /**
@@ -51,8 +62,9 @@ export interface ReportStore extends ReportReads {
    * has afterwards. A subject whose row holds a terminal report keeps it: a later report of any
    * kind is not written (`written` is false, `seq` is the terminal one's), so a late progress
    * report cannot destroy an outcome that is not yet sent, and the first terminal report wins.
+   * A row written or replaced is dated `writtenAt`; a kept one keeps its date.
    */
-  put(report: NewReport): Promise<{ seq: number; written: boolean }>;
+  put(report: NewReport, writtenAt: Date): Promise<{ seq: number; written: boolean }>;
   /** Record that the gateway answered 2xx for `seq`; never lowers `sentSeq`. */
   sent(subject: string, seq: number): Promise<void>;
   /**

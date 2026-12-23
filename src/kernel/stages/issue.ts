@@ -12,6 +12,7 @@ import { base64ToBytes } from "../../keri/bytes.ts";
 import { pinSchemers } from "../../keri/schemas.ts";
 import {
   type Holder,
+  ISSUANCE_EXPIRED,
   type IssueOutcome,
   type IssuePayload,
   PermanentError,
@@ -205,12 +206,10 @@ function relearn(net: Net, work: Work): void {
  * The second stage of an issuance, in `exchanges`: learn the holder, introduce the account to the
  * holder's agent, propose the group issuance (a rerun finds the Grant in `exns` or in the `epse`
  * escrow, and never authors a second), and follow it until the holder has done its part and the
- * issuer reads `done`. keri-ts ends an issuance as `interrupted` (an agent restart), `expired`,
- * `abandoned` or `failed`; none resumes, so the operation fails with keri-ts's reason. An
- * issuance the agent's restart cut before the holder's key exchange is not running either,
- * though keri-ts 2.2.2 reads it `active` until the Grant's deadline (issuance.ts:940-945): it
- * fails now, as interrupted. Once keri-ts reports the Grant's KRAM deadline, that is the
- * operation's deadline.
+ * issuer reads `done`. keri-ts resumes a group's issuance after a restart. One it has ended
+ * (`expired`, `failed` and the rest) does not resume, so the operation fails with keri-ts's
+ * reason, or {@link ISSUANCE_EXPIRED} for an expired one. Once keri-ts reports the Grant's KRAM
+ * deadline, that is the operation's deadline.
  */
 export function* holderGrant(net: Net, work: Work): Operation<Step> {
   const l = net.lane;
@@ -274,18 +273,22 @@ function* proposeGrant(net: Net, work: Work, hab: Hab, payload: IssuePayload): O
   return "wait";
 }
 
+/**
+ * The operation's step for what keri-ts reads of the issuance. An expired one still names the phase
+ * it stopped in, which stays in `exchange`: the operation's step is `expired`.
+ */
+function stepOf(status: ReturnType<typeof summary>): string {
+  if (status.state === "expired") return status.state;
+  return status.phase ?? status.state;
+}
+
 function followIssuance(net: Net, work: Work, grant: string): Step {
   const issuance = net.lane.ops.issuance;
   const status = summary(issuanceStatus(issuance, grant));
-  work.step = status.phase ?? status.state;
+  work.step = stepOf(status);
   if (status.deadline) work.deadline = microsDate(status.deadline);
-  const interrupted = status.state === "active" &&
-    status.phase === "awaitingExchangeConsent" && !issuance.liveOf(grant, "issuer");
-  if (interrupted) {
-    throw new PermanentError(
-      "Issuance interrupted: the agent restarted before the holder's key exchange",
-    );
-  }
+  // keri-ts words each expiry by the phase it stopped in; callers recognise one reason.
+  if (status.state === "expired") throw new PermanentError(ISSUANCE_EXPIRED);
   const ended = status.state !== "active" && status.state !== "done";
   if (ended) throw new PermanentError(`Issuance ${status.state}: ${status.reason}`);
   return status.state === "done" ? "next" : "wait";
@@ -321,7 +324,7 @@ export function issueEvidence(
   return {
     outcome: { ...outcome, grant, status },
     settled: status.state === "done",
-    step: status.phase ?? status.state,
+    step: stepOf(status),
     ...(status.deadline ? { deadline: microsDate(status.deadline) } : {}),
   };
 }

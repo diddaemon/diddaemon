@@ -9,20 +9,21 @@ Both are made at enrollment. An edge-led account is `[edge, custodian]`, a servi
 the account and fixed at enrollment) is the role of the first member, and `members.ts` derives
 everything structural from it in one place: `accountMembers(lead, parts)` the member list, key
 order, weights and next keys, and `relayRole(lead)` the agent that relays for the account (`custody`
-for an edge-led account, `agent` for a service-led one). The lead member comes first because keri-ts
-elects the member that runs credential exchanges by lowest signature index; edge and service weigh
-"1", the custodian "0", so it can never sign for the root; the next key is the custodian's alone, at
-"1", so nothing rotates the root without it.
+for an edge-led account, `agent` for a service-led one). The lead member comes first in key order
+and proposes the account's credential exchanges: in keri-ts the member that proposes a group's Grant
+runs its key exchange, with no election. Edge and service weigh "1", the custodian "0", so it can
+never sign for the root; the next key is the custodian's alone, at "1", so nothing rotates the root
+without it.
 
 Every key event goes through keri-ts. The root's lead authors and signs its inception; custody signs
 none and proposes nothing. An edge-led account's edge builds it with `rootInception`
 (`src/keri/root.ts`) from its own key and the custodian's keys, signs it alone at index 0 and
 delivers it; a service-led account's agent makes it as the service with `makeGroupHab`. One
-signature at index 0 meets the threshold, so the root exists from then on, and every store elects
-the lead. Custody computes the same event from its own records (`expectedInception` in `keri.ts`),
-ingests the bytes it is handed, requires the accepted key state to be that event, and joins with
-`joinGroupHab`. A service-led account root's `agent` end role, naming its agent's identifier, is
-made with `proposeGroupEndpointRole`. There are no pre-made roots.
+signature at index 0 meets the threshold, so the root exists from then on. Custody computes the same
+event from its own records (`expectedInception` in `keri.ts`), ingests the bytes it is handed,
+requires the accepted key state to be that event, and joins with `joinGroupHab`. A service-led
+account root's `agent` end role, naming its agent's identifier, is made with
+`proposeGroupEndpointRole`. There are no pre-made roots.
 
 ## Custody on the Agency
 
@@ -169,8 +170,7 @@ account kinds and that interleaving.
 
 A service-led account's root is still `[service, edge, custodian]` at `["1","1","0"]`, so the shared
 two-key builder does not describe it; custody computes it with the same `incept` options. The edge
-signs nothing at enrollment, so every store holds only the service's signature at index 0 and elects
-the service.
+signs nothing at enrollment, so every store holds only the service's signature at index 0.
 
 ## Rotation
 

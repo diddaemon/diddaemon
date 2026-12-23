@@ -822,14 +822,10 @@ What a caller must handle:
   against 5 ms warm), and it stops ten minutes after its last use. It never stops by idle time while
   an operation of its account is open (the kernel loop uses it on every pass) or while keri-ts still
   runs one of its exchanges or holds a message for delivery; a caller sees nothing of the lifecycle
-  but those milliseconds. A process restart is different: keri-ts keeps live exchanges in memory. An
-  issuance cut before the holder's key exchange turns `failed` at once, `step:
-  exchange`,
-  `reason: "Issuance interrupted: the agent restarted before the holder's key
-  exchange"`; one that
-  keri-ts reports ended (`interrupted`, `expired`) fails with keri-ts's reason; one whose key
-  exchange finished resumes. Reissue a failed one (`tests/kernel_credentials_test.ts` restarts the
-  agent mid-issuance).
+  but those milliseconds. A process restart is different: keri-ts resumes a group's issuance from
+  its stores, so it completes without being reissued. One that keri-ts reports ended fails with
+  keri-ts's reason, or, once expired, with the KRAM reason above. Reissue a failed one
+  (`tests/kernel_credentials_test.ts` restarts the agent mid-issuance).
 - **No one sends the holder a revocation; its wallet reads it.** `HeldCredential.status` is the last
   state the wallet learned. `refreshCredentialStates(h)` reads the registry of each held credential
   from the tenant's observer (`GET {observer}/registries/{registry}`, open to anyone: the issuer's

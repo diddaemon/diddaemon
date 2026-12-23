@@ -2,6 +2,7 @@ import { type Hab, Schemer } from "keri-ts/runtime";
 import type { Operation } from "effection";
 import {
   beginOobi,
+  groupRoundProposals,
   groupSigningMembers,
   issuanceStatus,
   localGroupMember,
@@ -10,6 +11,13 @@ import {
 } from "keri-ts/runtime";
 import { base64ToBytes } from "../../keri/bytes.ts";
 import { pinSchemers } from "../../keri/schemas.ts";
+import {
+  approveConsentedRound,
+  type ConsentedGrant,
+  refusedProposal,
+  type RoundRefusal,
+} from "../../keri/round-approval.ts";
+import { expiredReason, expiredWait, waitOf } from "../../keri/issuance-expiry.ts";
 import {
   type Holder,
   type IssueOutcome,
@@ -27,6 +35,7 @@ import {
 } from "../lane.ts";
 import { retryAt } from "../../core/flow/backoff.ts";
 import { anchorStep, refuseUnreachable, rootHab } from "./anchor.ts";
+import { inTurn } from "./root-turn.ts";
 import type { Net, Step, Work } from "./work.ts";
 
 const payloadOf = (work: Work) => work.item.payload as IssuePayload;
@@ -205,12 +214,10 @@ function relearn(net: Net, work: Work): void {
  * The second stage of an issuance, in `exchanges`: learn the holder, introduce the account to the
  * holder's agent, propose the group issuance (a rerun finds the Grant in `exns` or in the `epse`
  * escrow, and never authors a second), and follow it until the holder has done its part and the
- * issuer reads `done`. keri-ts ends an issuance as `interrupted` (an agent restart), `expired`,
- * `abandoned` or `failed`; none resumes, so the operation fails with keri-ts's reason. An
- * issuance the agent's restart cut before the holder's key exchange is not running either,
- * though keri-ts 2.2.2 reads it `active` until the Grant's deadline (issuance.ts:940-945): it
- * fails now, as interrupted. Once keri-ts reports the Grant's KRAM deadline, that is the
- * operation's deadline.
+ * issuer reads `done`. keri-ts resumes a group's issuance after a restart. One it has ended
+ * (`expired`, `failed` and the rest) does not resume, so the operation fails with keri-ts's
+ * reason, or for an expired one with what it waited for (issuance-expiry.ts). Once keri-ts reports
+ * the Grant's KRAM deadline, that is the operation's deadline.
  */
 export function* holderGrant(net: Net, work: Work): Operation<Step> {
   const l = net.lane;
@@ -228,7 +235,7 @@ export function* holderGrant(net: Net, work: Work): Operation<Step> {
   );
   if (!found) return yield* proposeGrant(net, work, hab, payload);
   work.grant = found;
-  return followIssuance(net, work, found);
+  return yield* followIssuance(net, work, { grant: found, group: hab.pre });
 }
 
 /**
@@ -274,17 +281,40 @@ function* proposeGrant(net: Net, work: Work, hab: Hab, payload: IssuePayload): O
   return "wait";
 }
 
-function followIssuance(net: Net, work: Work, grant: string): Step {
+/**
+ * The operation's step for what keri-ts reads of the issuance. An expired one still names the phase
+ * it stopped in, which stays in `exchange`: the operation's step is `expired`.
+ */
+function stepOf(status: ReturnType<typeof summary>): string {
+  if (status.state === "expired") return status.state;
+  return status.phase ?? status.state;
+}
+
+/**
+ * One look at the issuance: approve what its round asks the service signer to sign, then read where
+ * it is. The account asked for this issuance and the agent proposed its Grant, which is the consent
+ * the approval policy needs (round-approval.ts). Nothing is signed once the operation's deadline
+ * has passed, since the operation then fails.
+ */
+function* followIssuance(net: Net, work: Work, consented: ConsentedGrant): Operation<Step> {
   const issuance = net.lane.ops.issuance;
-  const status = summary(issuanceStatus(issuance, grant));
-  work.step = status.phase ?? status.state;
-  if (status.deadline) work.deadline = microsDate(status.deadline);
-  const interrupted = status.state === "active" &&
-    status.phase === "awaitingExchangeConsent" && !issuance.liveOf(grant, "issuer");
-  if (interrupted) {
-    throw new PermanentError(
-      "Issuance interrupted: the agent restarted before the holder's key exchange",
-    );
+  let read = issuanceStatus(issuance, consented.grant);
+  if ("deadline" in read && read.deadline) work.deadline = microsDate(read.deadline);
+  let refused: RoundRefusal | undefined;
+  const isInTime = net.clock.now() < work.deadline;
+  if (read.state === "active" && read.needs === "approval" && isInTime) {
+    refused = yield* inTurn(net.rootTurn, () => approveConsentedRound(issuance, consented));
+    read = issuanceStatus(issuance, consented.grant);
+  }
+  if (read.state === "active") {
+    work.awaited = waitOf(read.phase);
+    noteRefusal(work, refused ?? refusedProposal(issuance, consented));
+  }
+  const status = summary(read);
+  work.step = stepOf(status);
+  if (read.state === "expired") {
+    work.expiredPhase = expiredWait(read.phase, work.awaited);
+    throw new PermanentError(expiredReason(work.expiredPhase));
   }
   const ended = status.state !== "active" && status.state !== "done";
   if (ended) throw new PermanentError(`Issuance ${status.state}: ${status.reason}`);
@@ -292,9 +322,33 @@ function followIssuance(net: Net, work: Work, grant: string): Step {
 }
 
 /**
+ * Record a proposal of the round that keri-ts refuses to sign on the operation: in its outcome, and
+ * as its last error while it waits. The operation goes on: a proposal made again may be signed.
+ */
+export function noteRefusal(work: Work, refusal: RoundRefusal | undefined): void {
+  if (work.refusal && !refusal) work.lastError = null;
+  work.refusal = refusal;
+  if (!refusal) return;
+  const { kind, reason } = refusal;
+  work.lastError = `The account's agent did not sign the issuance's ${kind}: ${reason}`;
+}
+
+/**
+ * Whether the account signed the registry update that issues the credential. It takes effect
+ * whatever the operation says, so from then on no deadline of the operation fails it; keri-ts ends
+ * one that is never anchored.
+ */
+function isUpdateSigned(net: Net, regid: string, { grant, group }: ConsentedGrant): boolean {
+  const { acdc, ops } = net.lane;
+  if (acdc.store.headEvent(regid)?.ilk === "bup") return true;
+  return groupRoundProposals(ops.issuance, { grant, group })
+    .some(({ kind, approved }) => kind === "bup" && approved);
+}
+
+/**
  * What an issuance's keystore says so far, whatever stage it is in: its registry, the credential
- * and Grant it made, and the issuance's status, whether only a publication remains (the
- * credential is issued: no deadline fails it), and keri-ts's own phase of the issuance, which is
+ * and Grant it made, and the issuance's status, whether no deadline fails it any more (the
+ * credential is issued, or its update is signed), and keri-ts's own phase of the issuance, which is
  * the step a finished issuance shows.
  */
 export function issueEvidence(
@@ -320,8 +374,9 @@ export function issueEvidence(
   const status = summary(issuanceStatus(l.ops.issuance, grant));
   return {
     outcome: { ...outcome, grant, status },
-    settled: status.state === "done",
-    step: status.phase ?? status.state,
+    settled: status.state === "done" ||
+      isUpdateSigned(net, registry.regk, { grant, group: hab.pre }),
+    step: stepOf(status),
     ...(status.deadline ? { deadline: microsDate(status.deadline) } : {}),
   };
 }

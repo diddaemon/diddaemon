@@ -11,6 +11,7 @@ import { envelopeFromFrame, type Hab } from "keri-ts/runtime";
 import type { Capability } from "../account-profile.ts";
 import { readCredentialState, rootOpenings } from "../keri/credential-state.ts";
 import { observedChain } from "../keri/observation.ts";
+import { approvableProposals, type ConsentedGrant } from "../keri/round-approval.ts";
 import {
   ACCOUNT_ALIAS,
   apiCall,
@@ -242,18 +243,23 @@ export async function listOffers(session: Session): Promise<Offer[]> {
 }
 
 /**
- * Accept an offered credential: approve the DH exchange, wait for the issuer to finish it, admit
- * as the group, and record the admission. Resolves once the credential is in the inventory and a
+ * Accept an offered credential: approve the DH exchange, and with it the group's reply in it
+ * ({@link approveOwnReply}), wait for the issuer to finish it, admit as the group, and record the
+ * admission. Resolves once the credential is in the inventory and a
  * holder's wallet has reconciled with custody ({@link reconcile}), which pushes the disclosure,
  * so custody holds it before any rotation wipes this browser's store. Rejects at once with
  * {@link ExchangeExpiredError} past the offer's deadline.
  */
 export async function acceptCredential(session: Session, offer: Offer): Promise<HeldCredential> {
-  accountGroup(session);
+  const consented = { grant: offer.grant, group: accountGroup(session).pre };
   requireOpen(offer.deadline);
   let received;
   try {
     received = await session.wallet.credentials.receive(offer.grant);
+    while (received.outcome === "needs-approval") {
+      await approveOwnReply(session, consented);
+      received = await session.wallet.credentials.receive(offer.grant);
+    }
   } catch (error) {
     // keri-ts drops a Grant from its escrow at the deadline; it then refuses it as unknown.
     requireOpen(offer.deadline);
@@ -267,6 +273,21 @@ export async function acceptCredential(session: Session, offer: Offer): Promise<
   }
   await reconcile(session);
   return listCredentials(session).find((held) => held.grant === offer.grant)!;
+}
+
+/**
+ * Approve, as the edge, what the round of the accepted offer asks it to sign: the account root's
+ * reply in the key exchange. The person accepted this offer, which is the consent the approval
+ * policy needs (src/keri/round-approval.ts).
+ */
+async function approveOwnReply(session: Session, consented: ConsentedGrant): Promise<void> {
+  const { runtime, proposals } = session.wallet;
+  for (const { id } of approvableProposals(runtime.operations!.issuance, consented)) {
+    const approval = await proposals.approve(id);
+    if (approval.outcome === "refused") {
+      throw new OperationFailedError(`The wallet did not sign its reply: ${approval.reason}`);
+    }
+  }
 }
 
 /** The wallet's inventory of held credentials, with the state its registry evidence opens to. */
@@ -403,7 +424,7 @@ export interface PresentOptions {
  * Answer a verifier's Apply with a held credential: offer it, wait for the verifier's Agree, then
  * grant it in answer to the Agree. Then consent to answer the verifier's Unblind, so a verifier
  * that knows a newer registry state (a revocation) learns it from this wallet, which holds the
- * registry root. The edge is the group's only acting member, and so the proposer the group elects.
+ * registry root. The edge is the group's only acting member, and so the proposer of each message.
  * A request already answered, here or on another device (the wallet restored its history, or
  * custody's last status listed it: {@link Session.custodyAnswered}), rejects with
  * {@link OperationFailedError} before anything is signed (one that expired and is no

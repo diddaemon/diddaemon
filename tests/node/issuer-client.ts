@@ -41,6 +41,7 @@ const login = {
   password: "correct horse battery",
 };
 const edge = await deriveEdge(login);
+const EXPIRED_ID = "22222222-2222-4222-8222-222222222222";
 const ROOT = "E" + "r".repeat(43), HOLDER = "E" + "h".repeat(43), ISSUE_ID = crypto.randomUUID();
 const SCHEMA = "E" + "s".repeat(43);
 const HOLDER_OOBI = `${origin}/keri/custody/residents/${
@@ -130,6 +131,7 @@ globalThis.fetch = async (input) => {
       step: null,
       credential,
       exchange: null,
+      expired_phase: null,
       status_url: `/v1/credential-operations/${ISSUE_ID}`,
     }, 202);
   }
@@ -142,9 +144,19 @@ globalThis.fetch = async (input) => {
         step: "issued",
         credential: { ...credential, said: "E" + "c".repeat(43), registry: "E" + "g".repeat(43) },
         exchange: null,
+        expired_phase: null,
         revocation: "11111111-1111-4111-8111-111111111111",
         issued_at: "2026-12-16T00:00:00.000Z",
         status_url: `/v1/credential-operations/${ISSUE_ID}`,
+      }, {
+        operation_id: EXPIRED_ID,
+        kind: "issue",
+        state: "failed",
+        step: "expired",
+        credential,
+        exchange: null,
+        expired_phase: "holder_key_exchange",
+        status_url: `/v1/credential-operations/${EXPIRED_ID}`,
       }],
     });
   }
@@ -213,6 +225,7 @@ await run(function* () {
     operationId: ISSUE_ID,
     state: "pending",
     reason: null,
+    expiredPhase: null,
     ...credential,
   });
 
@@ -222,10 +235,13 @@ await run(function* () {
   assert.ok(refused instanceof DiddaemonError);
   assert.deepEqual([refused.status, refused.code], [404, "no_holder"]);
 
-  const [listed] = yield* client.list();
+  const [listed, lapsed] = yield* client.list();
   assert.equal(listed.state, "revoking");
   assert.equal(listed.revocation, "11111111-1111-4111-8111-111111111111");
   assert.equal(listed.issuedAt, "2026-12-16T00:00:00.000Z");
+  assert.equal(listed.expiredPhase, null);
+  assert.equal(lapsed.state, "failed");
+  assert.equal(lapsed.expiredPhase, "holder_key_exchange");
 
   yield* client.revoke(ISSUE_ID);
   assert.equal(revocationReads, 2, "revoke reads its revocation until it is done");

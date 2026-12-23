@@ -11,6 +11,7 @@ import type { SerderACDC } from "cesr";
 import type { Hab } from "keri-ts/runtime";
 import { anchorPending, anchorStep } from "../src/kernel/stages/anchor.ts";
 import { attempt, report } from "../src/kernel/stages/service-network.ts";
+import { rootTurn } from "../src/kernel/stages/root-turn.ts";
 import { type Net, workOf } from "../src/kernel/stages/work.ts";
 import type { InboxItem } from "../src/core/ports/inbox.ts";
 import { viewIn, writeIn } from "./ports/harness.ts";
@@ -31,7 +32,7 @@ interface Pending {
 }
 
 /** A keystore whose root has a pending event at its next sequence number while `pending.said`. */
-function fakeNet(roleDb: MemoryRoleDatabase, clock: ReturnType<typeof steppedClock>) {
+function* fakeNet(roleDb: MemoryRoleDatabase, clock: ReturnType<typeof steppedClock>) {
   const pending: Pending = { said: "E" + "p".repeat(43), ilk: "rot", seals: [] };
   const net = {
     agent: { account: ACCOUNT },
@@ -52,6 +53,7 @@ function fakeNet(roleDb: MemoryRoleDatabase, clock: ReturnType<typeof steppedClo
     db: roleDb,
     clock,
     registry: { registrar: "", observer: "" },
+    rootTurn: yield* rootTurn(),
     inFlight: new Set<string>(),
   } as unknown as Net;
   return { net, pending };
@@ -80,7 +82,7 @@ Deno.test("the head of rootWrites waits while a root event it did not propose is
   await run(function* () {
     const clock = steppedClock();
     const db = new MemoryRoleDatabase();
-    const { net, pending } = fakeNet(db, clock);
+    const { net, pending } = yield* fakeNet(db, clock);
     const work = workOf(yield* itemOf(db, new Date(clock.now().getTime() + 60_000)));
     const logged0: string[] = [];
     const original0 = console.error;
@@ -126,7 +128,7 @@ Deno.test("an item past its deadline with an anchor that may take effect stays o
   await run(function* () {
     const clock = steppedClock();
     const db = new MemoryRoleDatabase();
-    const { net, pending } = fakeNet(db, clock);
+    const { net, pending } = yield* fakeNet(db, clock);
     const item = yield* itemOf(db, new Date(clock.now().getTime() + 60_000));
     const work = workOf(item);
     // The pending root event is an interaction event sealing this item's own inception.
@@ -182,7 +184,7 @@ Deno.test("an item parked behind another's pending root event fails cleanly at i
   await run(function* () {
     const clock = steppedClock();
     const db = new MemoryRoleDatabase();
-    const { net } = fakeNet(db, clock); // a rotation awaiting custody's countersignature
+    const { net } = yield* fakeNet(db, clock); // a rotation awaiting custody's countersignature
     const item = yield* itemOf(db, new Date(clock.now().getTime() + 60_000));
     const work = workOf(item);
     clock.advance(120_000);

@@ -2,6 +2,7 @@ import type { SerderKERI } from "cesr";
 import type { Operation } from "effection";
 import {
   type AgentRuntime,
+  Deck,
   type Hab,
   type Habery,
   incept,
@@ -9,6 +10,7 @@ import {
   messagize,
   multisigInceptExn,
   multisigRotateExn,
+  type PosterOutcomes,
   Roles,
   rotate,
   settleRuntimeIngress,
@@ -16,6 +18,7 @@ import {
 } from "keri-ts/runtime";
 import { PROTOCOL } from "../keri/protocol.ts";
 import { rootInception, rootRotation } from "../keri/root.ts";
+import { requireSent } from "../keri/delivery.ts";
 import { base64ToBytes, bytesToBase64 } from "../keri/bytes.ts";
 import { groupKeys, type Member } from "./members.ts";
 
@@ -226,13 +229,9 @@ export function* deliver(
   dest: string,
   msgs: Uint8Array[],
 ): Operation<void> {
-  const sent = runtime.postman.sendStream({ src, dest, topic: "/replay", msgs }, { notify: true });
-  const outcome = yield* runtime.postman.wait(sent);
-  if (outcome.kin !== "sent") {
-    throw new Error(
-      `Delivery to ${dest} ${outcome.kin}: ${"error" in outcome ? outcome.error : ""}`,
-    );
-  }
+  const outcomes: PosterOutcomes = new Deck();
+  runtime.postman.sendStream({ src, dest, topic: "/replay", msgs }, outcomes);
+  yield* requireSent(runtime.postman, outcomes, `Delivery to ${dest}`);
 }
 
 /**
@@ -282,18 +281,14 @@ function* sendProposal(
   prepared: Parameters<typeof signGroupMessage>[2],
 ): Operation<void> {
   const message = signGroupMessage(member, recipient, prepared);
-  const sent = runtime.postman.sendExchange({
+  const outcomes: PosterOutcomes = new Deck();
+  runtime.postman.sendExchange({
     src: message.src,
     dest: message.recipient,
     topic: "multisig",
     sender: message.src,
     genus: message.genus,
     msgs: [message.message],
-  }, { notify: true });
-  const outcome = yield* runtime.postman.wait(sent);
-  if (outcome.kin !== "sent") {
-    throw new Error(
-      `The proposal to ${recipient} ${outcome.kin}: ${"error" in outcome ? outcome.error : ""}`,
-    );
-  }
+  }, outcomes);
+  yield* requireSent(runtime.postman, outcomes, `The proposal to ${recipient}`);
 }

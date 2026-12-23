@@ -26,11 +26,9 @@ import {
   createAgentRuntime,
   endpointRoleAccepted,
   FetchHttpClient,
-  groupIssuanceElection,
   type Hab,
   type Habery,
   type HttpClient,
-  issuanceStatus,
   messagize,
   oobiStatus,
   pendingGroupGrants,
@@ -41,9 +39,11 @@ import {
   Roles,
   runAgentRuntime,
   settleRuntimeIngress,
-  systemClock,
   waitForGroupIpex,
+  waitForIssuance,
 } from "keri-ts/runtime";
+import { deviceClock } from "../fixtures/time.ts";
+import { approveConsentedRound, type ConsentedGrant } from "../../src/keri/round-approval.ts";
 import { escrowedSchemaOobis } from "../../src/keri/schemas.ts";
 import type { Agency, AgencyClock } from "../../src/agency/agency.ts";
 import { pinnedRoles, useGatewayIdentity, useRoleInternal } from "./internal.ts";
@@ -500,8 +500,6 @@ function* issuerSchemaOobi(world: World, root: string): Operation<string> {
 
 export type World = ReturnType<typeof openWorld> extends Operation<infer W> ? W : never;
 
-const FAST = { tockMs: 10, sweepTocks: 50 };
-
 interface PairingMember {
   role: "edge" | "service" | "custodian";
   aid: string;
@@ -546,14 +544,13 @@ export function* openDevice(
       sent.push({ method: init?.method ?? "GET", url });
       return fetcher.request(url, init);
     },
-    open: (url, init) => fetcher.open(url, init),
+    open(url, init) {
+      sent.push({ method: init?.method ?? "GET", url });
+      return fetcher.open(url, init);
+    },
   };
-  const runtime = yield* createAgentRuntime(hby, http, systemClock, {
+  const runtime = yield* createAgentRuntime(hby, http, deviceClock, {
     kram: walletKramConfig(config.kram.exchange_lifetime_ms),
-    ownerPacing: FAST,
-    publisherPacing: FAST,
-    protocolPacing: FAST,
-    pollerPacing: FAST,
     mailboxPolling: {
       maxPollDurationMs: 200,
       readIdleTimeoutMs: 200,
@@ -686,7 +683,11 @@ export function* meetAgent(world: World, device: Device, agent: { aid: string; o
 function* authorizeAtAgent(device: Device, agent: { aid: string; oobi: string }) {
   const { hby, runtime } = device.role;
   if (endpointRoleAccepted(hby, device.edge.pre, Roles.mailbox, agent.aid)) return;
-  const resolved = yield* resolveOobi({ oobiery: runtime.oobiery, db: hby.db }, agent.oobi);
+  const resolved = yield* resolveOobi(
+    runtime.results,
+    { oobiery: runtime.oobiery, db: hby.db },
+    agent.oobi,
+  );
   assert.equal(resolved.status.state, "resolved", JSON.stringify(resolved.status));
   const status = yield* addMailbox(
     {
@@ -694,7 +695,7 @@ function* authorizeAtAgent(device: Device, agent: { aid: string; oobi: string })
       http: runtime.http,
       reactor: runtime.reactor,
       protocol: runtime.protocol,
-      publisher: runtime.kelPublisher,
+      clock: runtime.clock,
     },
     device.edge,
     agent.aid,
@@ -870,10 +871,7 @@ export function* rejoin(world: World, enrolled: Device) {
       {
         hby,
         oobiery: runtime.oobiery,
-        clock: runtime.clock,
-        mailboxPoller: runtime.mailboxPoller,
-        kelPublisher: runtime.kelPublisher,
-        rootReplicator: runtime.rootReplicator,
+        results: runtime.results,
       },
       {
         oobi: `${path}/oobi/${group}/mailbox/${agent.aid}`,
@@ -918,7 +916,7 @@ export function* prepareHolder(
       http: runtime.http,
       reactor: runtime.reactor,
       protocol: runtime.protocol,
-      publisher: runtime.kelPublisher,
+      clock: runtime.clock,
     },
     hab,
     aid,
@@ -929,7 +927,11 @@ export function* prepareHolder(
     fetch(`${world.origin}/v1/tenants/${device.tenant}/directory`).then((r) => r.json())
   );
   const { oobi } = directory.participants.find((p: { aid: string }) => p.aid === serviceAccount);
-  const resolved = yield* resolveOobi({ oobiery: runtime.oobiery, db: hby.db }, oobi);
+  const resolved = yield* resolveOobi(
+    runtime.results,
+    { oobiery: runtime.oobiery, db: hby.db },
+    oobi,
+  );
   assert.equal(resolved.status.state, "resolved", JSON.stringify(resolved.status));
 }
 
@@ -971,26 +973,48 @@ export function pendingGrants(role: { hby: Habery; runtime: AgentRuntime }, grou
   return pendingGroupGrants(role.runtime.operations!.issuance, { group });
 }
 
-/** The holder's half of an issuance, as the wallet does it: consent, then Admit. */
-export function* receive(holder: Device, group: Hab): Operation<string> {
+/**
+ * The holder's half of the key exchange of `grant`, as the client library does it for an accepted
+ * offer: consent to it, approve what its round asks the member to sign (src/keri/round-approval.ts),
+ * and return once it is the holder's turn to admit.
+ */
+export function* exchangeAsHolder(
+  runtime: AgentRuntime,
+  consented: ConsentedGrant,
+  what = "the holder",
+): Operation<void> {
+  const { issuance } = runtime.operations!;
+  approveGroupIssuanceExchange(issuance, consented.grant);
+  while (true) {
+    const { status, outcome } = yield* waitForIssuance(
+      runtime.results,
+      issuance,
+      consented.grant,
+      { timeoutMs: 120_000, want: "approval" },
+    );
+    const read = JSON.stringify(status);
+    assert.ok(outcome !== "timed-out" && status.state === "active", `${what}: ${read}`);
+    if (status.needs === "admit") return;
+    assert.equal(yield* approveConsentedRound(issuance, consented), undefined, `${what}: ${read}`);
+  }
+}
+
+/** The holder's half of an issuance, as the wallet does it: consent to `chosen`, or to the first Grant, then Admit. */
+export function* receive(holder: Device, group: Hab, chosen?: string): Operation<string> {
   const ops = holder.role.runtime.operations!;
   let grant: string | undefined;
   yield* until(
-    () => !!(grant = pendingGrants(holder.role, group)[0]?.grant),
+    () =>
+      !!(grant = pendingGrants(holder.role, group)
+        .find((pending) => !chosen || pending.grant === chosen)?.grant),
     "the Grant at the holder",
     120_000,
   );
-  approveGroupIssuanceExchange(ops.issuance, grant!);
-  yield* until(
-    () => {
-      const read = issuanceStatus(ops.issuance, grant!);
-      return read.state === "active" && read.needs === "admit";
-    },
-    "the holder's turn to admit",
-    120_000,
-  );
+  yield* exchangeAsHolder(holder.role.runtime, { grant: grant!, group: group.pre });
   const admit = yield* proposeGroupAdmit(ops.groupIpex, { hab: group, grant: grant!, message: "" });
-  const waited = yield* waitForGroupIpex(ops.groupIpex, admit.said, { timeoutMs: 30_000 });
+  const waited = yield* waitForGroupIpex(holder.role.runtime.results, ops.groupIpex, admit.said, {
+    timeoutMs: 30_000,
+  });
   assert.equal(waited.status.state, "done");
   return grant!;
 }
@@ -1003,9 +1027,8 @@ export function* operation(world: World, id: string) {
  * Enroll one account through a new device, as the browser does: a holder's edge authors and
  * posts the root's inception, a service-led account's agent authors it; once the account is ready the
  * device adopts the accepted root. Then check every member store agrees on the result: the
- * expected key state, the lead's signature at index 0 and no other, and the lead elected, all in
- * the tenant's Agencies and under its path segment. `ms` is sign-up's email proof to the account
- * ready. A service-led account's edge then names its agent its mailbox, as its first sign-in does;
+ * expected key state, the lead's signature at index 0 and no other, all in the tenant's Agencies
+ * and under its path segment. `ms` is sign-up's email proof to the account ready. A service-led account's edge then names its agent its mailbox, as its first sign-in does;
  * `signIn: false` leaves that out, as a manager's enrollment does. `key` is the edge's key (random
  * by default), so a test can enroll the edge a password derives.
  */
@@ -1131,11 +1154,6 @@ export function* enroll(
         // The lead signed alone; custody signed nothing.
         const indices = role.hby.db.sigs.get([group!.aid, head]).map((s) => s.index);
         assert.deepEqual(indices, [0], `${name} holds the lead's signature alone`);
-      }
-      for (const [name, role] of holders) {
-        const election = groupIssuanceElection(role.runtime.operations!.issuance, group!.aid);
-        assert.equal(election.custodian, leadAid, `${name} elects the lead`);
-        assert.equal(election.lead, name === (lead === "edge" ? "device" : "agent"), name);
       }
     });
     return {

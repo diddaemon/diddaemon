@@ -159,7 +159,8 @@ Deno.test({
           "the issuance to end",
         );
         assert.equal(done.body.state, "issued", JSON.stringify(done.body));
-        assert.equal(done.body.step, "issued", "the step is keri-ts's own phase");
+        // keri-ts's own phase: `shared` when the holder's Admit came before the agent's last look.
+        assert.ok(["issued", "shared"].includes(done.body.step), done.body.step);
         const finished = yield* rowOf(world, id);
         assert.equal(finished.status, "done");
         yield* withAgent(world, issuer.account, function* (agent) {
@@ -186,8 +187,7 @@ Deno.test({
 });
 
 Deno.test({
-  name: "an issuance cut after its Grant by an agent restart ends failed as interrupted, " +
-    "with no second Grant",
+  name: "an issuance cut after its Grant by an agent restart completes, with no second Grant",
   sanitizeOps: false,
   sanitizeResources: false,
   fn: async () => {
@@ -206,19 +206,18 @@ Deno.test({
           "the Grant at the holder",
           120_000,
         );
-        // keri-ts keeps the issuer's half of the key exchange in memory only: nothing resumes it.
+        // keri-ts keeps the issuer's half of the key exchange in its stores: the restart resumes it.
         yield* world.restartAgent();
-        const failed = yield* poll(
+        yield* receive(holder.device, group);
+        const done = yield* poll(
           () => issuer.device.request(issued.body.status_url),
           (r) => r.body.state !== "pending",
           "the issuer's operation to end",
-          30_000,
+          120_000,
         );
-        assert.equal(failed.body.state, "failed", JSON.stringify(failed.body));
-        assert.equal(failed.body.step, "awaitingExchangeConsent");
-        assert.match(failed.body.reason, /^Issuance interrupted/);
+        assert.equal(done.body.state, "issued", JSON.stringify(done.body));
         yield* withAgent(world, issuer.account, function* (agent) {
-          assert.equal(issuanceStatus(agent.runtime.operations!.issuance, grant!).state, "active");
+          assert.equal(issuanceStatus(agent.runtime.operations!.issuance, grant!).state, "done");
           const grants = authored(agent.hby, issuer.group, "/ipex/grant", () => true);
           assert.deepEqual(grants, [grant], "the rerun authored a second Grant");
         });
@@ -285,8 +284,12 @@ Deno.test({
           "the Apply at the holder",
           120_000,
         );
-        const waiting = yield* issuer.device.request(asked.body.status_url);
-        assert.equal(waiting.body.state, "awaiting_offer", JSON.stringify(waiting.body));
+        // The holder may have the Apply before the agent's report of it reaches the gateway.
+        yield* poll(
+          () => issuer.device.request(asked.body.status_url),
+          (r) => r.body.state === "awaiting_offer",
+          "the request to wait on the holder's Offer",
+        );
 
         // The verifier's agent restarts while its request waits on the holder's Offer.
         yield* world.restartAgent();

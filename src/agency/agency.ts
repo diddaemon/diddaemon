@@ -19,6 +19,7 @@ import { Wake } from "../core/flow/wake.ts";
 import type { GatewayReads } from "../core/ports/gateway-reads.ts";
 import type { RoleDatabase } from "../core/ports/role-stores.ts";
 import { custodyNetwork } from "../kernel/stages/custody-network.ts";
+import { rootTurn } from "../kernel/stages/root-turn.ts";
 import { serviceNetwork } from "../kernel/stages/service-network.ts";
 import type { VerifyResult } from "../kernel/operations.ts";
 import { type RegistryUrls, verifyPresentation } from "../kernel/credentials.ts";
@@ -316,6 +317,7 @@ export function useAgency<S>(options: AgencyOptions<S>): Operation<Agency<S>> {
             db: roleDb,
             clock: deadlines,
             registry: options.registry!,
+            rootTurn: yield* rootTurn(),
             inFlight: new Set<string>(),
           };
           yield* serviceNetwork(net, wake);

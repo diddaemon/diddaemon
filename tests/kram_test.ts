@@ -85,8 +85,9 @@ Deno.test("the server's KRAM defaults, and keri-ts's form of them", () => {
   assert.equal(withSettings({}, kramWindowsFromEnv).exchangeLifetimeMs, 900_000);
 });
 
-Deno.test("the wallet's rows: keri-ts's web wallet windows, and the server's exchange lifetime", () => {
-  assert.deepEqual(kramConfig(WALLET_KRAM).caches, WALLET_KRAM_CACHES);
+Deno.test("the wallet's rows: keri-ts's web wallet catchall, and the server's exchange lifetime", () => {
+  // keri-ts also has seven-day IPEX route rows; the wallet's exchanges follow the server instead.
+  assert.deepEqual(kramConfig(WALLET_KRAM).caches, { "~": WALLET_KRAM_CACHES["~"] });
   assert.equal(validateKramWindows(WALLET_KRAM), WALLET_KRAM);
   // Exchange messages: both lags equal the lifetime, and the record is kept a day past it.
   const exchange = [300_000, 900_000, 900_000, 900_000, 87_300_000, 87_300_000, 87_300_000];
@@ -294,12 +295,13 @@ Deno.test({
 
       // KRAM keeps an exchange's record for its lifetime plus the retention, and then prunes it:
       // past that keri-ts can no longer read the exchange's deadline, so it can no longer say the
-      // exchange expired. This is why the server keeps a retention.
+      // exchange expired. This is why the server keeps a retention. A runtime's workers prune; these
+      // receivers run none, so the test prunes.
       short.at(T0 + 60_000 + 10_000);
-      yield* short.runtime.protocol.processEscrowsOnce();
+      short.runtime.protocol.kvy.kramer!.prune();
       assert.equal(short.deadline(open), T0 + 60_000, "kept through the retention");
       short.at(T0 + 60_000 + 10_000 + 1);
-      yield* short.runtime.protocol.processEscrowsOnce();
+      short.runtime.protocol.kvy.kramer!.prune();
       assert.equal(short.deadline(open), null, "pruned after it");
 
       for (const r of [short, long]) {

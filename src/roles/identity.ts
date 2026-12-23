@@ -138,6 +138,7 @@ function* resolveFresh(
   hby.db.roobi.rem(url);
   hby.db.eoobi.rem(url);
   yield* resolveOobi(
+    runtime.results,
     { oobiery: runtime.oobiery, db: hby.db },
     url,
   );

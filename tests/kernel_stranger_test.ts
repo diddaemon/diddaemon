@@ -53,7 +53,10 @@ Deno.test({
         const hab = hby.makeHab("stranger");
         const runtime = yield* createAgentRuntime(hby, new FetchHttpClient(), systemClock, {});
         yield* spawn(() => runAgentRuntime(runtime, { hab }));
-        const resolved = yield* resolveOobi({ oobiery: runtime.oobiery, db: hby.db }, holderOobi);
+        const resolved = yield* resolveOobi(runtime.results, {
+          oobiery: runtime.oobiery,
+          db: hby.db,
+        }, holderOobi);
         assert.equal(resolved.status.state, "resolved", JSON.stringify(resolved.status));
 
         const { exn: apply } = yield* sendIpexApply(

@@ -15,7 +15,7 @@ import { openRotationOn, writing } from "./helpers/unit-of-work.ts";
 import { strict as assert } from "node:assert";
 import { Signer } from "cesr";
 import { call, type Operation, run, scoped, sleep } from "effection";
-import { groupIssuanceElection, settleRuntimeIngress } from "keri-ts/runtime";
+import { settleRuntimeIngress } from "keri-ts/runtime";
 import {
   credentialDeadline,
   type IssuePayload,
@@ -112,7 +112,7 @@ function readCustody<T>(world: World, account: string, read: (agent: CustodyAgen
 const signatures = (role: KernelRole, pre: string, said: string) =>
   role.hby.db.sigs.get([pre, said]).map((s) => [s.index, s.ondex ?? null]).sort();
 
-/** One server store's copy of a rotated root: key state, signatures, members, election. */
+/** One server store's copy of a rotated root: key state, signatures, members. */
 function checkRoot(
   name: string,
   role: KernelRole,
@@ -143,15 +143,12 @@ function checkRoot(
     `${name}: the lead's and custody's signatures`,
   );
   assert.deepEqual(role.hby.db.getHab(group)!.smids, members.map((m) => m.aid), name);
-  const election = groupIssuanceElection(role.runtime.operations!.issuance, group);
-  assert.equal(election.custodian, members[0].aid, `${name} elects the lead`);
-  assert.equal(election.lead, name === "agent", name);
 }
 
 /**
  * Everything a finished rotation leaves: the head, the associations and the members in the
  * database; the root's key state, signatures and members in every server store that holds it,
- * each still electing the lead; the result back to the new edge in its pairing read; the old
+ * the result back to the new edge in its pairing read; the old
  * edge's signed requests refused and the new edge's served. `of` is the account's enrollment.
  */
 function* assertRotated(

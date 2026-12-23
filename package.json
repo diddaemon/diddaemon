@@ -11,12 +11,12 @@
     "check:browser": "tsc --project tests/browser/tsconfig.check.json"
   },
   "dependencies": {
-    "@keri-ts/hosting": "2.2.11",
-    "@keri-ts/wallet": "2.2.11",
+    "@keri-ts/hosting": "2.3.0",
+    "@keri-ts/wallet": "2.3.0",
     "@noble/hashes": "2.5.1",
-    "cesr-ts": "2.2.1",
+    "cesr-ts": "2.3.0",
     "effection": "3.6.0",
-    "keri-ts": "2.2.11",
+    "keri-ts": "2.3.0",
     "react": "19.2.8",
     "react-dom": "19.2.8"
   },

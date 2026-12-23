@@ -10,6 +10,7 @@ import {
 import type { Member } from "../members.ts";
 import { PermanentError } from "../operations.ts";
 import { registryName } from "../lane.ts";
+import { inTurn } from "./root-turn.ts";
 import type { Net, RegistryOpening, Step, Work } from "./work.ts";
 
 /** The account's root, as its own agent holds it. */
@@ -57,36 +58,56 @@ export function* anchorStep(
 ): Operation<Step> {
   const { lane: l } = net;
   if (work.anchoring?.said !== event.said) {
-    // Only one root event is pending at a time. keri-ts adopts whatever is pending at the next
-    // sequence number and throws when it does not seal the event it was asked for, which would
-    // fail an issuance of this account that is anchoring its own issued update meanwhile. So the
-    // head of `rootWrites` writes only when nothing it did not propose is pending, and waits here.
-    // A pending event that seals this very event is this item's own, left by a run that died
-    // before it was accepted: the proposal adopts it.
-    const head = l.hby.db.getKever(hab.pre)!;
-    const pending = l.hby.db.pses.getLast(hab.pre, head.sn + 1);
-    const sealed = pending ? l.hby.db.getEvtSerder(hab.pre, pending)?.seals : undefined;
-    const own = sealed?.some((seal) => (seal as { d?: string }).d === event.said);
-    if (pending && !own) {
-      work.step = "rootEventPending";
-      if (work.waitingBehind !== pending) {
-        work.waitingBehind = pending;
-        const ilk = l.hby.db.getEvtSerder(hab.pre, pending)?.ilk ?? "unknown";
-        console.error(
-          `kernel ${work.item.kind} ${work.item.operation} waits behind a pending root ` +
-            `${ilk} event ${pending}`,
-        );
-      }
-      return "wait";
-    }
-    const proposed = yield* proposeRegistryEvent(l.registryDeps, hab, event, opening);
-    work.anchoring = { said: event.said!, ref: proposed.event };
+    const proposed = yield* inTurn(
+      net.rootTurn,
+      () => proposeAnchor(net, work, hab, event, opening),
+    );
+    if (proposed === "wait") return "wait";
   }
-  const status = l.runtime.counselor.status(work.anchoring.ref);
+  const status = l.runtime.counselor.status(work.anchoring!.ref);
   if (status.state === "complete") return "next";
   if (status.state !== "pending") throw new Error(`Anchor ${status.state}`);
   work.step = status.stage;
   return "wait";
+}
+
+/**
+ * Propose the anchor of `event`, holding the turn to sign for the root; `wait` while a root event
+ * this item did not propose is pending.
+ */
+function* proposeAnchor(
+  net: Net,
+  work: Work,
+  hab: Hab,
+  event: SerderACDC,
+  opening?: RegistryOpening,
+): Operation<Step> {
+  const { lane: l } = net;
+  // Only one root event is pending at a time. keri-ts adopts whatever is pending at the next
+  // sequence number and throws when it does not seal the event it was asked for, which would
+  // fail an issuance of this account that is anchoring its own issued update meanwhile. So the
+  // head of `rootWrites` writes only when nothing it did not propose is pending, and waits here.
+  // A pending event that seals this very event is this item's own, left by a run that died
+  // before it was accepted: the proposal adopts it.
+  const head = l.hby.db.getKever(hab.pre)!;
+  const pending = l.hby.db.pses.getLast(hab.pre, head.sn + 1);
+  const sealed = pending ? l.hby.db.getEvtSerder(hab.pre, pending)?.seals : undefined;
+  const own = sealed?.some((seal) => (seal as { d?: string }).d === event.said);
+  if (pending && !own) {
+    work.step = "rootEventPending";
+    if (work.waitingBehind !== pending) {
+      work.waitingBehind = pending;
+      const ilk = l.hby.db.getEvtSerder(hab.pre, pending)?.ilk ?? "unknown";
+      console.error(
+        `kernel ${work.item.kind} ${work.item.operation} waits behind a pending root ` +
+          `${ilk} event ${pending}`,
+      );
+    }
+    return "wait";
+  }
+  const proposed = yield* proposeRegistryEvent(l.registryDeps, hab, event, opening);
+  work.anchoring = { said: event.said!, ref: proposed.event };
+  return "next";
 }
 
 /** The SAID of the TEL event this item anchors on the root, if the keystore knows it yet. */

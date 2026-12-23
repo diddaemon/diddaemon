@@ -20,7 +20,6 @@ import { Wallet } from "@keri-ts/wallet";
 import { createWalletBaser } from "@keri-ts/wallet/lmdb";
 import {
   answerUnblind,
-  approveGroupIssuanceExchange,
   exchange,
   issuanceStatus,
   pendingApplies,
@@ -49,6 +48,7 @@ import { useShiftedTime } from "./fixtures/time.ts";
 import {
   discovered,
   enroll,
+  exchangeAsHolder,
   openWorld,
   pendingGrants,
   prepareHolder,
@@ -77,7 +77,8 @@ const ms = (deadline: string) => Number(timestampMicros(deadline)! / 1000n);
 const dated = (serder: SerderKERI) => ms(serder.stamp!);
 
 const EXPIRED_ISSUANCE =
-  "Issuance expired: The selected Grant reached its original exchange deadline";
+  "Issuance expired: the Grant's exchange deadline passed while it was waiting for the holder's " +
+  "key exchange reply";
 const EXPIRED_REQUEST = "Request expired: The presentation reached its original exchange deadline";
 
 /** Read a signed route once a second (the app allows 120 requests a minute) until `done`. */
@@ -299,18 +300,16 @@ Deno.test({
         const first = yield* offer(lane);
         assert.equal(first.deadline, dated(first.serder) + 90_000);
         time.set(first.deadline - 20_000);
-        approveGroupIssuanceExchange(ops.issuance, first.grant);
-        yield* until(() => {
-          const read = issuanceStatus(ops.issuance, first.grant);
-          return read.state === "active" && read.needs === "admit";
-        }, "the holder's turn to admit");
+        yield* exchangeAsHolder(holder.runtime, { grant: first.grant, group: hab.pre });
         const admit = yield* proposeGroupAdmit(ops.groupIpex, {
           hab,
           grant: first.grant,
           message: "",
         });
         assert.equal(
-          (yield* waitForGroupIpex(ops.groupIpex, admit.said, { timeoutMs: 30_000 })).status.state,
+          (yield* waitForGroupIpex(holder.runtime.results, ops.groupIpex, admit.said, {
+            timeoutMs: 30_000,
+          })).status.state,
           "done",
         );
         const issued = yield* poll(first.read, (r) => r.body.state !== "pending", "issued");
@@ -326,7 +325,7 @@ Deno.test({
           o.grant === second.grant
         );
         assert.equal(listed && ms(listed.deadline), second.deadline);
-        yield* expiresAt(
+        const lapsed = yield* expiresAt(
           time,
           second.read,
           second.deadline,
@@ -334,6 +333,7 @@ Deno.test({
           EXPIRED_ISSUANCE,
           "expired",
         );
+        assert.equal(lapsed.body.expired_phase, "holder_key_exchange");
         assert.deepEqual(yield* call(() => listOffers(session)), []);
         yield* refusedLate(() => acceptCredential(session, listed!), listed!.deadline);
         // keri-ts drops the Grant from its escrow at the same deadline; a read of it is then

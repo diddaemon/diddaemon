@@ -45,7 +45,8 @@ import type { InboxItem } from "../../core/ports/inbox.ts";
 import { Requeue } from "../../core/flow/requeue.ts";
 import type { ReportBody } from "../../core/ports/gateway-reports.ts";
 import { commit, readView, unitOfWork } from "../../core/ports/unit-of-work.ts";
-import { ISSUANCE_EXPIRED, PermanentError, REQUEST_EXPIRED } from "../operations.ts";
+import { type IssueOutcome, PermanentError, REQUEST_EXPIRED } from "../operations.ts";
+import { expiredReason } from "../../keri/issuance-expiry.ts";
 import { authorings, type EnrollWork, enrollWorkOf, introductions } from "./agent-enroll.ts";
 import { CAPACITY, POLL_MS, startDown, storeDown } from "./item.ts";
 import { holderGrant, issuanceRegistry, issueEvidence, registryAnchor } from "./issue.ts";
@@ -77,8 +78,21 @@ interface Evidence {
   deadline?: Date;
 }
 
-/** One `switch` on the kind: the evidence each staged kind leaves in the keystore. */
+/**
+ * The item's evidence: what its keystore holds, and what this run noted of an issuance that the
+ * keystore does not say, what it waited for when it expired and what keri-ts refused to sign.
+ */
 function evidenceOf(net: Net, work: Work): Evidence {
+  const evidence = keystoreEvidence(net, work);
+  const noted: IssueOutcome = {
+    ...(work.expiredPhase ? { expired_phase: work.expiredPhase } : {}),
+    ...(work.refusal ? { refusal: work.refusal } : {}),
+  };
+  return { ...evidence, outcome: { ...evidence.outcome, ...noted } };
+}
+
+/** One `switch` on the kind: the evidence each staged kind leaves in the keystore. */
+function keystoreEvidence(net: Net, work: Work): Evidence {
   try {
     switch (work.item.kind) {
       case "issue":
@@ -274,13 +288,15 @@ export function* attempt(net: Net, work: Work, step: Operation<Step>): Operation
  * and has not decided, once the clock passed the exchange's own KRAM deadline: at that moment
  * keri-ts may refuse the agent's own message with KRAM's lifetime reason, or read the exchange
  * live for one more look, before it reads it `expired`, and the operation must end with the same
- * reason either way. Undefined while keri-ts has reported no exchange deadline.
+ * reason either way, so an issuance's names what it waited for at the last look. Undefined while
+ * keri-ts has reported no exchange deadline.
  */
 function expired(work: Work, asked: boolean, offered: boolean): string | undefined {
   if (!work.exchangeDeadline) return;
   if (offered) {
     work.step = "expired";
-    return ISSUANCE_EXPIRED;
+    work.expiredPhase = work.awaited;
+    return expiredReason(work.awaited);
   }
   if (asked) return REQUEST_EXPIRED;
 }

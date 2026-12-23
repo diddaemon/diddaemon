@@ -270,7 +270,11 @@ function* prepare(holder: Enrolled, issuer: Enrolled, verifier: Enrolled) {
   const directory = yield* call(() => json(`/v1/tenants/default/directory`));
   const { oobi } = directory.participants.find((o: { aid: string }) => o.aid === verifier.group);
   const { runtime, hby } = holder.device.role;
-  const resolved = yield* resolveOobi({ oobiery: runtime.oobiery, db: hby.db }, oobi);
+  const resolved = yield* resolveOobi(
+    runtime.results,
+    { oobiery: runtime.oobiery, db: hby.db },
+    oobi,
+  );
   assert.equal(resolved.status.state, "resolved");
 }
 
@@ -316,7 +320,9 @@ function* issueAndAccept(issuer: Enrolled, holder: Enrolled) {
     grant: grant!,
     message: "",
   });
-  const admitted = yield* waitForGroupIpex(ops.groupIpex, admit.said, { timeoutMs: STEP_MS });
+  const admitted = yield* waitForGroupIpex(side.runtime.results, ops.groupIpex, admit.said, {
+    timeoutMs: STEP_MS,
+  });
   assert.equal(admitted.status.state, "done");
   const operation = yield* pollSigned(
     issuer.device,

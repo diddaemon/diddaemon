@@ -56,11 +56,11 @@ edge-led account that holds (section 10.5).
   nothing can rotate the root without it. Custody signs no inception: the root's lead authors and
   signs it at enrollment (section 6 and `src/kernel/README.md`), and custody checks it is the event
   it expects and joins. There are no pre-made roots and no proposals of root events.
-- **Lead** = first in key order. keri-ts elects the member that runs credential exchanges by the
-  lowest signature index on the latest establishment event. So an edge-led holder's wallet is the
-  one that proposes its Offer, Grant and Admit; a service-led issuer's or verifier's agent proposes
-  its Grant, Apply, Agree and Admit with no browser involved. Edge and service weigh "1": the lead
-  alone completes an event.
+- **Lead** = first in key order. The lead proposes the account's credential exchanges, and in
+  keri-ts the member that proposes a group's Grant runs its key exchange. So an edge-led holder's
+  wallet is the one that proposes its Offer, Grant and Admit; a service-led issuer's or verifier's
+  agent proposes its Grant, Apply, Agree and Admit with no browser involved. Edge and service weigh
+  "1": the lead alone completes an event.
 - **Rotation of the root to a new edge** is built in the kernel only (`src/kernel/README.md`,
   "Rotation"): the root's lead authors it (an edge-led account's new edge; a service-led account's
   service signer) and custody countersigns last, only the event it computed and only once the lead's
@@ -102,12 +102,12 @@ and `custody` (:8102). The app forwards each role's `/keri/{role}` path to it.
 (`session`, `credentials`, ...), the others by their directory and name (`signing/http`,
 `tenancy/client`, `tenancy/name`). `ops/build-package.sh` compiles them to JavaScript with
 declarations; the `cesr` alias of the sources is `cesr-ts` there, so a consumer needs no alias or
-TypeScript setting. Its dependencies are pinned to the versions the app pins (keri-ts 2.2.11,
-@keri-ts/wallet 2.2.11, cesr-ts 2.2.1, effection 3.6.0, @noble/hashes 2.5.1). Inside this
-repository, `web/` imports the sources by relative path (`../../src/client/session.ts`), with the
-`cesr` alias in `web/vite.config.ts` and `allowImportingTsExtensions` in `web/tsconfig.json`. Deno
-refuses npm packages younger than its minimum dependency age; this build's `deno.lock` was written
-with `deno install --minimum-dependency-age 0` when a pinned package was newer than that age.
+TypeScript setting. Its dependencies are pinned to the versions the app pins (keri-ts 2.3.0,
+@keri-ts/wallet 2.3.0, cesr-ts 2.3.0, effection 3.6.0, @noble/hashes 2.5.1). Inside this repository,
+`web/` imports the sources by relative path (`../../src/client/session.ts`), with the `cesr` alias
+in `web/vite.config.ts` and `allowImportingTsExtensions` in `web/tsconfig.json`. Deno refuses npm
+packages younger than its minimum dependency age; this build's `deno.lock` was written with
+`deno install --minimum-dependency-age 0` when a pinned package was newer than that age.
 
 **From Node** (a server signing for a service-led account, section 4; a server that is a tenant's
 manager uses `src/tenancy/client.ts`, section 10). `deriveEdge` (`src/client/edge.ts`, taking
@@ -264,7 +264,8 @@ custodian's URL, which is on `apiBase` when custody is forwarded.
 accepted, each with its `deadline`; resolves the OOBI of each participant it has no route to, even
 one whose KEL it already holds, and resolves from the account's agent the schema of each Grant that
 waits on one; call it before `acceptCredential`), `acceptCredential(session, offer): HeldCredential`
-(resolves after the wallet's admission and a `reconcile`, which pushes the credential to custody),
+(signs the root's reply in the key exchange, which accepting the offer consents to; resolves after
+the wallet's admission and a `reconcile`, which pushes the credential to custody),
 `listCredentials(session): HeldCredential[]` (`status: issued|revoked|unknown`: the state the
 registry evidence this wallet holds opens to, never its update count; `unknown` when it holds an
 update it cannot open or verify), `listRequests(session): PresentationRequest[]` (keri-ts's
@@ -408,14 +409,15 @@ and operation id from anywhere, but nothing lets the RP change the link target.
 
 Operation:
 `{operation_id, kind: issue\|revoke, state: pending\|issued\|failed\|revoked, reason? (failed), step,
-credential: {schema, holder, attributes, said, registry}, exchange, credential_operation (revoke),
-status_url}`.
-`issued` appears only after the holder accepts (section 6). `step` is keri-ts's own phase of the
-workflow the operation's agent last waited on, or `null` before it began one: the registry anchor's
-Counselor stage (`signatures`, ...), the holder's OOBI (`pending`), the introduction (`delivering`),
-the issuance (`awaitingExchangeConsent`, `exchangingKeys`, ..., `issued`, `admitted`). It is shown
-for progress and in a failure; it is not a stable enumeration (it follows keri-ts), so branch on
-`state`, not on `step`. Earlier builds named diddaemon's own steps here.
+credential: {schema, holder, attributes, said, registry}, exchange, expired_phase,
+credential_operation (revoke), status_url}`.
+`issued` appears only after the holder accepts (section 6). `expired_phase` is what an issuance
+whose offer ran out of time still waited for, else null (section 8). `step` is keri-ts's own phase
+of the workflow the operation's agent last waited on, or `null` before it began one: the registry
+anchor's Counselor stage (`signatures`, ...), the holder's OOBI (`pending`), the introduction
+(`delivering`), the issuance (`awaitingExchangeConsent`, `exchangingKeys`, ..., `issued`, `shared`,
+`admitted`). It is shown for progress and in a failure; it is not a stable enumeration (it follows
+keri-ts), so branch on `state`, not on `step`. Earlier builds named diddaemon's own steps here.
 
 **Verifier routes** (an account with the `verify` capability; others get 403 `capability_required`,
 `This account does not have the verify capability.`)
@@ -731,13 +733,25 @@ So an issuer's offer or a verifier's request stays answerable for 15 minutes fro
 made it, on both sides, and that agent stays running that long. The deadline is in the reads:
 `exchange.deadline` on `GET /v1/credential-operations/{op}` while the issuance is open, `deadline`
 on `GET /v1/verifier/requests/{id}` once the Apply is made. At the deadline the operation turns
-`failed`. An issuance fails in step `exchange` with this reason:
+`failed`. An issuance fails in step `expired`, its `expired_phase` names what it still waited for,
+and its reason says the same in words:
 
 ```text
-Issuance expired: The selected Grant reached its original exchange deadline
+Issuance expired: the Grant's exchange deadline passed while it was waiting for the holder's key exchange reply
 ```
 
-A request fails in step `agree` or `presentation` with this one (both are keri-ts's own words):
+| `expired_phase`       | The reason ends with                  | What had not happened                                                                                          |
+| --------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `holder_key_exchange` | `the holder's key exchange reply`     | The holder's wallet did not answer. It answers when the person accepts, so an offer nobody accepted ends here. |
+| `holder_consent`      | `the holder's consent`                | The key exchange had not begun.                                                                                |
+| `group_approval`      | `the approval of the group's members` | The issuing root's members had not signed the Grant, the key exchange query or the registry update.            |
+| `registry_update`     | `the issuer's registry update`        | The holder answered, and the issuer's agent had not made the registry update that issues the credential.       |
+
+`expired_phase` is null for an issuance that did not expire. Branch on it, never on the text of the
+reason. An issuance reads `issued` once the registry update is anchored, so one whose holder never
+admits the credential afterwards does not expire.
+
+A request fails in step `agree` or `presentation` with this reason (keri-ts's own words):
 
 ```text
 Request expired: The presentation reached its original exchange deadline
@@ -822,14 +836,10 @@ What a caller must handle:
   against 5 ms warm), and it stops ten minutes after its last use. It never stops by idle time while
   an operation of its account is open (the kernel loop uses it on every pass) or while keri-ts still
   runs one of its exchanges or holds a message for delivery; a caller sees nothing of the lifecycle
-  but those milliseconds. A process restart is different: keri-ts keeps live exchanges in memory. An
-  issuance cut before the holder's key exchange turns `failed` at once, `step:
-  exchange`,
-  `reason: "Issuance interrupted: the agent restarted before the holder's key
-  exchange"`; one that
-  keri-ts reports ended (`interrupted`, `expired`) fails with keri-ts's reason; one whose key
-  exchange finished resumes. Reissue a failed one (`tests/kernel_credentials_test.ts` restarts the
-  agent mid-issuance).
+  but those milliseconds. A process restart is different: keri-ts resumes a group's issuance from
+  its stores, so it completes without being reissued. One that keri-ts reports ended fails with
+  keri-ts's reason, or, once expired, with the reason above that names what it waited for. Reissue a
+  failed one (`tests/kernel_credentials_test.ts` restarts the agent mid-issuance).
 - **No one sends the holder a revocation; its wallet reads it.** `HeldCredential.status` is the last
   state the wallet learned. `refreshCredentialStates(h)` reads the registry of each held credential
   from the tenant's observer (`GET {observer}/registries/{registry}`, open to anyone: the issuer's
@@ -991,7 +1001,7 @@ The caller library is `src/tenancy/client.ts`. Its imports are `cesr`, `src/sign
 under Deno and Node 24. Install `@diddaemon/client/tenancy/client`
 (`npm install @diddaemon/client`). The server needs:
 
-- Node 24, `keri-ts` 2.2.11 and `effection` 3.6.0 (keri-ts runs inside an Effection scope);
+- Node 24, `keri-ts` 2.3.0 and `effection` 3.6.0 (keri-ts runs inside an Effection scope);
 - an LMDB keystore: `createHabery` from `keri-ts/db/lmdb` opens one on disk through the `lmdb` npm
   package, with a passcode (`bran`) the server keeps secret.
 

@@ -18,14 +18,12 @@ import { createHabery } from "keri-ts/db/lmdb";
 import {
   addMailbox,
   answerUnblind,
-  approveGroupIssuanceExchange,
   completeGroupMailbox,
   createAgentRuntime,
   endpointRoleAccepted,
   FetchHttpClient,
   type Hab,
   type HttpClient,
-  issuanceStatus,
   listGroupDisclosures,
   messagize,
   posterDelivery,
@@ -38,10 +36,10 @@ import {
   resolveOobi,
   Roles,
   runAgentRuntime,
-  systemClock,
   unblindingStatus,
   waitForGroupIpex,
 } from "keri-ts/runtime";
+import { deviceClock } from "../fixtures/time.ts";
 import { edgeInception } from "../../src/client/edge-evidence.ts";
 import { walletKramConfig } from "../../src/keri/kram.ts";
 import { signHttpRequest } from "../../src/signing/http.ts";
@@ -52,6 +50,7 @@ import {
   authorAsEdge,
   type Device,
   type enroll,
+  exchangeAsHolder,
   openIssuance,
   operation,
   pendingGrants,
@@ -77,7 +76,6 @@ export const ATTRIBUTES = {
     postalCode: "00101",
   },
 };
-const FAST = { tockMs: 10, sweepTocks: 50 };
 
 /** Read a signed route once a second (the app allows 120 requests a minute) until `done`. */
 export function* poll(
@@ -161,13 +159,9 @@ function* startRelayRuntime(
       return fetcher.open(url, init);
     },
   };
-  const runtime = yield* createAgentRuntime(hby, http, systemClock, {
+  const runtime = yield* createAgentRuntime(hby, http, deviceClock, {
     relay,
     kram: walletKramConfig(config.kram.exchange_lifetime_ms),
-    ownerPacing: FAST,
-    publisherPacing: FAST,
-    protocolPacing: FAST,
-    pollerPacing: FAST,
     mailboxPolling: {
       maxPollDurationMs: 200,
       readIdleTimeoutMs: 200,
@@ -182,7 +176,7 @@ function* startRelayRuntime(
     http: runtime.http,
     reactor: runtime.reactor,
     protocol: runtime.protocol,
-    publisher: runtime.kelPublisher,
+    clock: runtime.clock,
   };
   assert.equal((yield* addMailbox(deps, edge, relay.aid)).state, "authorized");
   const device: Device = {
@@ -247,7 +241,11 @@ export function* learnDirectory(
     fetch(`${world.origin}/v1/tenants/${tenant}/directory`).then((r) => r.json())
   );
   const { oobi } = directory.participants.find((p: { aid: string }) => p.aid === serviceAccount);
-  const resolved = yield* resolveOobi({ oobiery: runtime.oobiery, db: hby.db }, oobi);
+  const resolved = yield* resolveOobi(
+    runtime.results,
+    { oobiery: runtime.oobiery, db: hby.db },
+    oobi,
+  );
   assert.equal(resolved.status.state, "resolved", JSON.stringify(resolved.status));
   return oobi;
 }
@@ -327,22 +325,15 @@ export function* receiveCredential(
         "the CustodyAgent holds the service-led account root's agent end role",
       );
     });
-    approveGroupIssuanceExchange(ops.issuance, grant!);
-    yield* until(
-      () => {
-        const read = issuanceStatus(ops.issuance, grant!);
-        return read.state === "active" && read.needs === "admit";
-      },
-      "the edge's turn to admit",
-      120_000,
-    );
+    yield* exchangeAsHolder(runtime, { grant: grant!, group: group });
     const admit = yield* proposeGroupAdmit(ops.groupIpex, {
       hab: groupHab,
       grant: grant!,
       message: "",
     });
     assert.equal(
-      (yield* waitForGroupIpex(ops.groupIpex, admit.said, { timeoutMs: 30_000 })).status.state,
+      (yield* waitForGroupIpex(runtime.results, ops.groupIpex, admit.said, { timeoutMs: 30_000 }))
+        .status.state,
       "done",
     );
     const issued = yield* poll(

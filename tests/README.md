@@ -38,13 +38,16 @@ Read these in order:
    deadline on the role's test Clock; an issuance opened before the holder's root names its mailbox
    waiting for that route and completing, and one whose holder never names it failing at its
    deadline with that reason; and `verify` as the agent's read outside the forwarded prefix.
-   `kernel_seed_test.ts` releases the account seed for both leads to the root's edge alone, before
-   and after a rotation, and checks the reply opens only with the edge's key. `device_store_test.ts`
-   covers what the client library keeps on the device. `account_lead_test.ts` pins what an account's
-   lead decides (members, key order, relay, step chains), `signup_grants_test.ts` the signup grants
-   and the `DIDDAEMON_SIGNUP_GRANTS` setting, and `tenancy_authorization_test.ts` who may do what
-   with accounts' capabilities: the threat cases of a manager's grants and a table of every Tenancy
-   and credential route against every kind of caller, refusals included.
+   `kernel_round_approval_test.ts` checks that a round is approved for the Grant a member consented
+   to through diddaemon and for no other, on the holder's and the issuer's side
+   (`round_approval_test.ts` is the policy alone). `kernel_seed_test.ts` releases the account seed
+   for both leads to the root's edge alone, before and after a rotation, and checks the reply opens
+   only with the edge's key. `device_store_test.ts` covers what the client library keeps on the
+   device. `account_lead_test.ts` pins what an account's lead decides (members, key order, relay,
+   step chains), `signup_grants_test.ts` the signup grants and the `DIDDAEMON_SIGNUP_GRANTS`
+   setting, and `tenancy_authorization_test.ts` who may do what with accounts' capabilities: the
+   threat cases of a manager's grants and a table of every Tenancy and credential route against
+   every kind of caller, refusals included.
 
 `browser/iam-demo.spec.ts` signs an edge-led account up in Chromium through the browser wallet
 against the real backend, follows enrollment to the account page, checks that the browser delivered

@@ -11,7 +11,7 @@ import { call, type Operation, run } from "effection";
 import { KramRefusedError } from "keri-ts/runtime";
 import { attempt } from "../src/kernel/stages/service-network.ts";
 import { type Net, type Work, workOf } from "../src/kernel/stages/work.ts";
-import { ISSUANCE_EXPIRED, REQUEST_EXPIRED } from "../src/kernel/operations.ts";
+import { REQUEST_EXPIRED } from "../src/kernel/operations.ts";
 import type { InboxItem } from "../src/core/ports/inbox.ts";
 import { viewIn, writeIn } from "./ports/harness.ts";
 import { MemoryRoleDatabase } from "./support/memory/database.ts";
@@ -53,8 +53,11 @@ function* openExchange(db: MemoryRoleDatabase, kind: "issue" | "request", at: Da
   };
   yield* writeIn(db, (s) => call(() => s.inbox.accept(item)));
   const work = workOf(item);
-  if (kind === "issue") work.grant = EXCHANGE;
-  else work.apply = EXCHANGE;
+  if (kind === "issue") {
+    work.grant = EXCHANGE;
+    work.awaited = "holder_key_exchange"; // as the last look at the live exchange noted it
+  }
+  if (kind === "request") work.apply = EXCHANGE;
   work.deadline = work.exchangeDeadline = at;
   return work;
 }
@@ -78,14 +81,22 @@ function* stillLive(): Operation<"wait"> {
 function* endedWith(db: MemoryRoleDatabase, work: Work, reason: string) {
   const report = yield* viewIn(db, (q) => call(() => q.reports.get(work.item.operation)));
   assert.equal(report?.terminal, true, JSON.stringify(report));
-  const body = report!.body as { status: string; reason: string; step?: string };
+  const body = report!.body as {
+    status: string;
+    reason: string;
+    step?: string;
+    outcome?: { expired_phase?: string };
+  };
   assert.equal(body.status, "failed");
   assert.equal(body.reason, reason);
   return body;
 }
 
 for (const kind of ["issue", "request"] as const) {
-  const reason = kind === "issue" ? ISSUANCE_EXPIRED : REQUEST_EXPIRED;
+  const reason = kind === "issue"
+    ? "Issuance expired: the Grant's exchange deadline passed while it was waiting for the holder's " +
+      "key exchange reply"
+    : REQUEST_EXPIRED;
   for (
     const [what, step] of [["is refused by KRAM", refusedByKram], [
       "reads live",
@@ -102,7 +113,10 @@ for (const kind of ["issue", "request"] as const) {
         clock.advance(60_000);
         assert.equal(yield* attempt(net, work, step(at)), "gone");
         const body = yield* endedWith(db, work, reason);
-        if (kind === "issue") assert.equal(body.step, "expired");
+        if (kind === "issue") {
+          assert.equal(body.step, "expired");
+          assert.equal(body.outcome?.expired_phase, "holder_key_exchange");
+        }
       });
     });
   }

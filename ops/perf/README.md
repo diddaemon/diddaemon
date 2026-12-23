@@ -24,6 +24,7 @@ repeated issuances by the one issuer to the first of them.
 | `load.ts`       | the driver; one JSON line per enrollment, credential flow and level mark                  |
 | `sample.ts`     | per process every 5 s: CPU since the last sample, RSS, fds, LMDB envs, PG connections     |
 | `profile.ts`    | a CPU profile of a role through its inspector, with the top frames                        |
+| `idle.sh`       | what each process costs with no traffic: `idle.sh <state-dir> [tenants] [seconds]`        |
 | `wake.ts`       | keeps enrolled holders' CustodyAgents open by reading their OOBIs, as open tabs do        |
 
 With `DIDDAEMON_PERF_SAMPLE_MS` set, every process logs `perf {...}` (event-loop lag, memory, open
@@ -34,11 +35,11 @@ time, outcome), and the Agency logs `perf-agent-open {...}` per opening (`src/ru
 
 Each holder's browser is a device Habery as the kernel tests drive it (`tests/helpers/kernel.ts`):
 the same edge key, inception, signed requests, seed request, root adoption and IPEX calls, but in
-Deno with LMDB instead of the browser's IndexedDB, the tests' fast runtime pacing, no page, no
-service worker, no Argon2 password stretching in a page. A holder's tab closes once its account is
-ready, so its CustodyAgent idles out; `wake.ts` stands in for open tabs without their mailbox poll
-streams. The driver runs on the same machine and its own event-loop lag is logged as
-`process: "driver"`: a slow driver inflates the latencies it records.
+Deno with LMDB instead of the browser's IndexedDB, no page, no service worker, no Argon2 password
+stretching in a page. A holder's tab closes once its account is ready, so its CustodyAgent idles
+out; `wake.ts` stands in for open tabs without their mailbox poll streams. The driver runs on the
+same machine and its own event-loop lag is logged as `process: "driver"`: a slow driver inflates the
+latencies it records.
 
 ## Result fields
 

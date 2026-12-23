@@ -2,7 +2,7 @@
  * The holder's agent resolves the schema of a credential by the OOBI the issuer's agent introduces,
  * and keri-ts pins the bytes only when they are the SAID's. The issuer's agent sends the Grant
  * whether or not the holder resolves the schema; a holder that never does leaves it unanswered, and
- * the issuance ends at the Grant's own exchange deadline with keri-ts's reason. The issuer root's
+ * the issuance ends at the Grant's own exchange deadline, saying what it waited for. The issuer root's
  * other members are introduced to the schema too, so none keeps its copy of the Grant waiting on it.
  */
 import { strict as assert } from "node:assert";
@@ -105,8 +105,10 @@ Deno.test({
           assert.equal(failed.body.state, "failed", JSON.stringify(failed.body));
           assert.equal(
             failed.body.reason,
-            "Issuance expired: The selected Grant reached its original exchange deadline",
+            "Issuance expired: the Grant's exchange deadline passed while it was waiting for the " +
+              "holder's key exchange reply",
           );
+          assert.equal(failed.body.expired_phase, "holder_key_exchange");
         }
       } finally {
         yield* call(() => tampered.close());

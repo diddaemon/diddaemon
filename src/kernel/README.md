@@ -9,20 +9,21 @@ Both are made at enrollment. An edge-led account is `[edge, custodian]`, a servi
 the account and fixed at enrollment) is the role of the first member, and `members.ts` derives
 everything structural from it in one place: `accountMembers(lead, parts)` the member list, key
 order, weights and next keys, and `relayRole(lead)` the agent that relays for the account (`custody`
-for an edge-led account, `agent` for a service-led one). The lead member comes first because keri-ts
-elects the member that runs credential exchanges by lowest signature index; edge and service weigh
-"1", the custodian "0", so it can never sign for the root; the next key is the custodian's alone, at
-"1", so nothing rotates the root without it.
+for an edge-led account, `agent` for a service-led one). The lead member comes first in key order
+and proposes the account's credential exchanges: in keri-ts the member that proposes a group's Grant
+runs its key exchange, with no election. Edge and service weigh "1", the custodian "0", so it can
+never sign for the root; the next key is the custodian's alone, at "1", so nothing rotates the root
+without it.
 
 Every key event goes through keri-ts. The root's lead authors and signs its inception; custody signs
 none and proposes nothing. An edge-led account's edge builds it with `rootInception`
 (`src/keri/root.ts`) from its own key and the custodian's keys, signs it alone at index 0 and
 delivers it; a service-led account's agent makes it as the service with `makeGroupHab`. One
-signature at index 0 meets the threshold, so the root exists from then on, and every store elects
-the lead. Custody computes the same event from its own records (`expectedInception` in `keri.ts`),
-ingests the bytes it is handed, requires the accepted key state to be that event, and joins with
-`joinGroupHab`. A service-led account root's `agent` end role, naming its agent's identifier, is
-made with `proposeGroupEndpointRole`. There are no pre-made roots.
+signature at index 0 meets the threshold, so the root exists from then on. Custody computes the same
+event from its own records (`expectedInception` in `keri.ts`), ingests the bytes it is handed,
+requires the accepted key state to be that event, and joins with `joinGroupHab`. A service-led
+account root's `agent` end role, naming its agent's identifier, is made with
+`proposeGroupEndpointRole`. There are no pre-made roots.
 
 ## Custody on the Agency
 
@@ -169,8 +170,7 @@ account kinds and that interleaving.
 
 A service-led account's root is still `[service, edge, custodian]` at `["1","1","0"]`, so the shared
 two-key builder does not describe it; custody computes it with the same `incept` options. The edge
-signs nothing at enrollment, so every store holds only the service's signature at index 0 and elects
-the service.
+signs nothing at enrollment, so every store holds only the service's signature at index 0.
 
 ## Rotation
 
@@ -314,11 +314,30 @@ Apply and Agree in `exns`), so nothing is authored twice (`tests/kernel_flows_te
 custodian receive the proposals and nothing is pushed to them, because nothing later reads their
 state.
 
-| Flow      | Top to bottom                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `issue`   | Make the credential's own registry and anchor its inception (keri-ts 2.2.0 starts DH issuance only from a registry with no updates, so a registry holds one credential); publish it to the tenant's registrar (below); learn the holder (below); `proposeGroupIssuance` once; follow `issuanceStatus` to `done`, recording it with the Grant's KRAM deadline; the holder approves the key exchange and admits from its own wallet. Fails when keri-ts ended it or a restart cut it before the key exchange (below). |
-| `revoke`  | Unless the registry already reads `revoked`, stage the update that opens to `revoked` with `RegistryAuthor.stage` and the registry's custody and anchor it; publish the registry to the tenant's registrar (below). Nothing goes to the holder: it learns of it only from a verifier's Unblind query.                                                                                                                                                                                                               |
-| `request` | Learn the holder; propose the group's IPEX Apply for the schema, carrying the caller's `request_id`, and take the exchange's KRAM deadline keri-ts computes from it; when the holder's Offer is accepted, Agree once; when the holder's Grant arrives, read the issuer's registry from the tenant's observer (below), Unblind it, write `verifier_results` with the state the evidence and disclosures give and the bytes, then Admit only when it is `issued`. Fails when keri-ts reads the exchange expired.      |
+| Flow      | Top to bottom                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `issue`   | Make the credential's own registry and anchor its inception (keri-ts 2.2.0 starts DH issuance only from a registry with no updates, so a registry holds one credential); publish it to the tenant's registrar (below); learn the holder (below); `proposeGroupIssuance` once; follow `issuanceStatus` to `done`, approving what the round asks S to sign (below), recording it with the Grant's KRAM deadline; the holder approves the key exchange and admits from its own wallet. Fails when keri-ts ended it or a restart cut it before the key exchange (below). |
+| `revoke`  | Unless the registry already reads `revoked`, stage the update that opens to `revoked` with `RegistryAuthor.stage` and the registry's custody and anchor it; publish the registry to the tenant's registrar (below). Nothing goes to the holder: it learns of it only from a verifier's Unblind query.                                                                                                                                                                                                                                                                |
+| `request` | Learn the holder; propose the group's IPEX Apply for the schema, carrying the caller's `request_id`, and take the exchange's KRAM deadline keri-ts computes from it; when the holder's Offer is accepted, Agree once; when the holder's Grant arrives, read the issuer's registry from the tenant's observer (below), Unblind it, write `verifier_results` with the state the evidence and disclosures give and the bytes, then Admit only when it is `issued`. Fails when keri-ts reads the exchange expired.                                                       |
+
+**Approving a round.** keri-ts signs nothing for a group member by itself: during an issuance the
+group's DH query (`qry`), a holder group's DH reply (`rpy`) and the blinded registry update with its
+anchoring root event (`bup`) each wait until the member's host approves them. diddaemon's policy is
+one module, `src/keri/round-approval.ts`: for a member whose keys it holds it approves those three,
+for the Grant that member consented to through diddaemon, and nothing else. The `exchanges` stage
+applies it for the service signer, to the Grant of its own operation, whenever `issuanceStatus`
+reads `needs: "approval"`; `acceptCredential` (`src/client/credentials.ts`) applies it for the
+holder's edge, to the offer the person accepted. The account's other members take no part in the
+round, so nothing is asked of them. A proposal keri-ts refuses is recorded with its reason in the
+operation's outcome (`refusal`) and as its last error, and is not approved again while keri-ts lists
+it as refused; the operation goes on until its deadline. Once the registry update is signed the
+operation is `settled`: it takes effect whatever the operation says, so the deadline no longer fails
+it.
+
+keri-ts also leaves it to the host not to sign two root events at one sequence number. `rootWrites`
+and `exchanges` both author root events, so they take turns (`stages/root-turn.ts`), and neither
+signs while another root event is pending. A registry update whose place another event took is
+listed again under the next one, and approved then.
 
 **Publication.** Publishing a registry is an explicit line of the flow, never a side effect: after
 an issuance's registry inception, before anything goes to the holder; after its issued update is
@@ -398,15 +417,17 @@ anchor `unavailable`, and evidence that does not verify is refused with keri-ts'
 KRAM (`src/keri/kram.ts`, the agent's windows) refuses one dated after the exchange's opening
 message's date plus the agent's `exchangeLifetimeMs`; keri-ts ends its own operations on the
 exchange at that moment (`Exchanger.exchangeDeadline`). That is the operation's deadline from the
-moment the exchange opens, and its reason is keri-ts's. An issuance reads `expired` and fails with
-"Issuance expired: The selected Grant reached its original exchange deadline". A request fails while
-it waits on the Offer or the Grant with "Request expired: The presentation reached its original
-exchange deadline" (keri-ts's reading of the verifier's last message). When keri-ts no longer holds
-the exchange's record (KRAM prunes it `retentionMs` after the lifetime, so only after an agent was
-down that long), the deadline taken at the Apply stands in: "Request expired: the exchange reached
-its KRAM deadline {time}". A holder's answer dated after the deadline is refused by the agent's KRAM
-silently: the delivery still answers 204. The issuer's or verifier's agent stays open while an
-exchange is live, because its flow is the Agent's child until it ends.
+moment the exchange opens. An issuance reads `expired` and fails with "Issuance expired: the Grant's
+exchange deadline passed while it was waiting for ...", which names what it still waited for; the
+outcome's `expired_phase` is the same as a field (`src/keri/issuance-expiry.ts` turns keri-ts's
+phases into both). A request's reason is keri-ts's: it fails while it waits on the Offer or the
+Grant with "Request expired: The presentation reached its original exchange deadline" (keri-ts's
+reading of the verifier's last message). When keri-ts no longer holds the exchange's record (KRAM
+prunes it `retentionMs` after the lifetime, so only after an agent was down that long), the deadline
+taken at the Apply stands in: "Request expired: the exchange reached its KRAM deadline {time}". A
+holder's answer dated after the deadline is refused by the agent's KRAM silently: the delivery still
+answers 204. The issuer's or verifier's agent stays open while an exchange is live, because its flow
+is the Agent's child until it ends.
 
 **Restarts.** keri-ts keeps live exchanges in memory; after a reopen only what the stores prove
 survives. The lifecycle never stops an agent with work in flight, so only a process restart cuts

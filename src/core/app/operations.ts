@@ -6,6 +6,7 @@ import {
   ROOT_WRITING_KINDS,
   rotationStepLabel,
 } from "../../kernel/operations.ts";
+import type { ExpiredWait } from "../../keri/issuance-expiry.ts";
 import { RotationRefused } from "../errors.ts";
 import type { CredentialOperation, ManagedOperation } from "../ports/queries.ts";
 import { commit, unitOfWork } from "../ports/unit-of-work.ts";
@@ -107,6 +108,8 @@ export type CredentialOperationView =
         registry: string | null;
       };
       exchange: unknown;
+      /** What an expired issuance still waited for; null for any other. */
+      expired_phase: ExpiredWait | null;
     }
     | { credential_operation: string }
   );
@@ -138,6 +141,7 @@ export function credentialOperationView(operation: CredentialOperation): Credent
       registry: outcome?.registry ?? null,
     },
     exchange: outcome?.status ?? null,
+    expired_phase: outcome?.expired_phase ?? null,
   };
 }
 

@@ -18,6 +18,7 @@ import { call, type Operation, sleep } from "effection";
 import type { Signer } from "cesr";
 import { deriveEdge } from "./edge.ts";
 import { signHttpRequest } from "../signing/http.ts";
+import type { ExpiredWait } from "../keri/issuance-expiry.ts";
 
 /** The signed API's request body bound; the gateway refuses a larger one. */
 const MAX_BODY_BYTES = 16_384;
@@ -41,6 +42,9 @@ export interface Discovered {
 /** The state of an issuance, or of an issued credential once a revocation of it exists. */
 export type IssuedState = "pending" | "issued" | "failed" | "revoking" | "revoked";
 
+/** What an issuance whose offer ran out of time still waited for. */
+export type { ExpiredWait };
+
 /** An issuance as the issuer reads it. */
 export interface IssueResult {
   /** The issuance's id: the caller's `operationId`. */
@@ -48,6 +52,8 @@ export interface IssueResult {
   state: IssuedState;
   /** Why it failed, when `state` is `failed`; else null. */
   reason: string | null;
+  /** What it still waited for when its offer expired; null when it did not expire. */
+  expiredPhase: ExpiredWait | null;
   schema: string;
   /** The holder's root AID. */
   holder: string;
@@ -207,6 +213,7 @@ interface OperationAnswer {
   kind: "issue" | "revoke";
   state: string;
   reason?: string | null;
+  expired_phase?: ExpiredWait | null;
   status_url: string;
   credential?: {
     schema: string;
@@ -229,6 +236,7 @@ function issueResult(answer: OperationAnswer): IssueResult {
     operationId: answer.operation_id,
     state: answer.state as IssuedState,
     reason: answer.reason ?? null,
+    expiredPhase: answer.expired_phase ?? null,
     schema: credential.schema,
     holder: credential.holder,
     attributes: credential.attributes,

@@ -366,10 +366,10 @@ function* push(agent: CustodyAgent, request: Request): Operation<Response> {
   if (asked instanceof Response) return asked;
   const { runtime } = agent;
   const imported = yield* importCredentialStream(
+    runtime.results,
     runtime.protocol,
     runtime.vdr!.reger,
     asked.remainder,
-    runtime.clock,
   );
   return sealedAnswer(agent, asked, imported);
 }

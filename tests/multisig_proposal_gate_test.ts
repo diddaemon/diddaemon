@@ -1,5 +1,5 @@
 /**
- * The gate of enrollment as stages: what keri-ts 2.2.11's
+ * The gate of enrollment as stages: what keri-ts 2.3.0's
  * `/multisig/icp` and `/multisig/rot` proposals do between two plain runtimes, before any stage
  * relies on them. Custody's member `c` proposes to the service member `s`, which sits behind an
  * agent identifier served over HTTP; `c`'s Poster delivers each exn. Neither runtime is a
@@ -18,6 +18,8 @@ import { call, ensure, type Operation, run, spawn } from "effection";
 import { createHabery } from "keri-ts/db/lmdb";
 import {
   createAgentRuntime,
+  Deck,
+  DELIVERY_WAIT_MS,
   FetchHttpClient,
   type Hab,
   type Habery,
@@ -25,6 +27,7 @@ import {
   multisigInceptExn,
   type MultisigMessage,
   multisigRotateExn,
+  type PosterOutcomes,
   Roles,
   rotate,
   runAgentRuntime,
@@ -152,15 +155,16 @@ function* send({ custody, service }: Pair, prepared: MultisigMessage) {
 
 function* deliver(custody: Party, message: ReturnType<typeof signGroupMessage>) {
   const { postman } = custody.runtime;
-  const sent = postman.sendExchange({
+  const outcomes: PosterOutcomes = new Deck();
+  postman.sendExchange({
     src: message.src,
     dest: message.recipient,
     topic: "multisig",
     sender: message.src,
     genus: message.genus,
     msgs: [message.message],
-  }, { notify: true });
-  const outcome = yield* postman.wait(sent);
+  }, outcomes);
+  const outcome = yield* postman.wait(outcomes, DELIVERY_WAIT_MS);
   assert.equal(outcome.kin, "sent", JSON.stringify(outcome));
 }
 

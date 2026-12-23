@@ -85,8 +85,9 @@ Deno.test("the server's KRAM defaults, and keri-ts's form of them", () => {
   assert.equal(withSettings({}, kramWindowsFromEnv).exchangeLifetimeMs, 900_000);
 });
 
-Deno.test("the wallet's rows: keri-ts's web wallet windows, and the server's exchange lifetime", () => {
-  assert.deepEqual(kramConfig(WALLET_KRAM).caches, WALLET_KRAM_CACHES);
+Deno.test("the wallet's rows: keri-ts's web wallet catchall, and the server's exchange lifetime", () => {
+  // keri-ts also has seven-day IPEX route rows; the wallet's exchanges follow the server instead.
+  assert.deepEqual(kramConfig(WALLET_KRAM).caches, { "~": WALLET_KRAM_CACHES["~"] });
   assert.equal(validateKramWindows(WALLET_KRAM), WALLET_KRAM);
   // Exchange messages: both lags equal the lifetime, and the record is kept a day past it.
   const exchange = [300_000, 900_000, 900_000, 900_000, 87_300_000, 87_300_000, 87_300_000];

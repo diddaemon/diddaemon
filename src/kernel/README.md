@@ -417,15 +417,17 @@ anchor `unavailable`, and evidence that does not verify is refused with keri-ts'
 KRAM (`src/keri/kram.ts`, the agent's windows) refuses one dated after the exchange's opening
 message's date plus the agent's `exchangeLifetimeMs`; keri-ts ends its own operations on the
 exchange at that moment (`Exchanger.exchangeDeadline`). That is the operation's deadline from the
-moment the exchange opens, and its reason is keri-ts's. An issuance reads `expired` and fails with
-"Issuance expired: The selected Grant reached its original exchange deadline". A request fails while
-it waits on the Offer or the Grant with "Request expired: The presentation reached its original
-exchange deadline" (keri-ts's reading of the verifier's last message). When keri-ts no longer holds
-the exchange's record (KRAM prunes it `retentionMs` after the lifetime, so only after an agent was
-down that long), the deadline taken at the Apply stands in: "Request expired: the exchange reached
-its KRAM deadline {time}". A holder's answer dated after the deadline is refused by the agent's KRAM
-silently: the delivery still answers 204. The issuer's or verifier's agent stays open while an
-exchange is live, because its flow is the Agent's child until it ends.
+moment the exchange opens. An issuance reads `expired` and fails with "Issuance expired: the Grant's
+exchange deadline passed while it was waiting for ...", which names what it still waited for; the
+outcome's `expired_phase` is the same as a field (`src/keri/issuance-expiry.ts` turns keri-ts's
+phases into both). A request's reason is keri-ts's: it fails while it waits on the Offer or the
+Grant with "Request expired: The presentation reached its original exchange deadline" (keri-ts's
+reading of the verifier's last message). When keri-ts no longer holds the exchange's record (KRAM
+prunes it `retentionMs` after the lifetime, so only after an agent was down that long), the deadline
+taken at the Apply stands in: "Request expired: the exchange reached its KRAM deadline {time}". A
+holder's answer dated after the deadline is refused by the agent's KRAM silently: the delivery still
+answers 204. The issuer's or verifier's agent stays open while an exchange is live, because its flow
+is the Agent's child until it ends.
 
 **Restarts.** keri-ts keeps live exchanges in memory; after a reopen only what the stores prove
 survives. The lifecycle never stops an agent with work in flight, so only a process restart cuts

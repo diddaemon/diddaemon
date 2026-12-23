@@ -264,7 +264,8 @@ custodian's URL, which is on `apiBase` when custody is forwarded.
 accepted, each with its `deadline`; resolves the OOBI of each participant it has no route to, even
 one whose KEL it already holds, and resolves from the account's agent the schema of each Grant that
 waits on one; call it before `acceptCredential`), `acceptCredential(session, offer): HeldCredential`
-(resolves after the wallet's admission and a `reconcile`, which pushes the credential to custody),
+(signs the root's reply in the key exchange, which accepting the offer consents to; resolves after
+the wallet's admission and a `reconcile`, which pushes the credential to custody),
 `listCredentials(session): HeldCredential[]` (`status: issued|revoked|unknown`: the state the
 registry evidence this wallet holds opens to, never its update count; `unknown` when it holds an
 update it cannot open or verify), `listRequests(session): PresentationRequest[]` (keri-ts's
@@ -408,14 +409,15 @@ and operation id from anywhere, but nothing lets the RP change the link target.
 
 Operation:
 `{operation_id, kind: issue\|revoke, state: pending\|issued\|failed\|revoked, reason? (failed), step,
-credential: {schema, holder, attributes, said, registry}, exchange, credential_operation (revoke),
-status_url}`.
-`issued` appears only after the holder accepts (section 6). `step` is keri-ts's own phase of the
-workflow the operation's agent last waited on, or `null` before it began one: the registry anchor's
-Counselor stage (`signatures`, ...), the holder's OOBI (`pending`), the introduction (`delivering`),
-the issuance (`awaitingExchangeConsent`, `exchangingKeys`, ..., `issued`, `admitted`). It is shown
-for progress and in a failure; it is not a stable enumeration (it follows keri-ts), so branch on
-`state`, not on `step`. Earlier builds named diddaemon's own steps here.
+credential: {schema, holder, attributes, said, registry}, exchange, expired_phase,
+credential_operation (revoke), status_url}`.
+`issued` appears only after the holder accepts (section 6). `expired_phase` is what an issuance
+whose offer ran out of time still waited for, else null (section 8). `step` is keri-ts's own phase
+of the workflow the operation's agent last waited on, or `null` before it began one: the registry
+anchor's Counselor stage (`signatures`, ...), the holder's OOBI (`pending`), the introduction
+(`delivering`), the issuance (`awaitingExchangeConsent`, `exchangingKeys`, ..., `issued`,
+`admitted`). It is shown for progress and in a failure; it is not a stable enumeration (it follows
+keri-ts), so branch on `state`, not on `step`. Earlier builds named diddaemon's own steps here.
 
 **Verifier routes** (an account with the `verify` capability; others get 403 `capability_required`,
 `This account does not have the verify capability.`)
@@ -731,13 +733,25 @@ So an issuer's offer or a verifier's request stays answerable for 15 minutes fro
 made it, on both sides, and that agent stays running that long. The deadline is in the reads:
 `exchange.deadline` on `GET /v1/credential-operations/{op}` while the issuance is open, `deadline`
 on `GET /v1/verifier/requests/{id}` once the Apply is made. At the deadline the operation turns
-`failed`. An issuance fails in step `exchange` with this reason:
+`failed`. An issuance fails in step `expired`, its `expired_phase` names what it still waited for,
+and its reason says the same in words:
 
 ```text
-Issuance expired: The selected Grant reached its original exchange deadline
+Issuance expired: the Grant's exchange deadline passed while it was waiting for the holder's key exchange reply
 ```
 
-A request fails in step `agree` or `presentation` with this one (both are keri-ts's own words):
+| `expired_phase`       | The reason ends with                  | What had not happened                                                                                          |
+| --------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `holder_key_exchange` | `the holder's key exchange reply`     | The holder's wallet did not answer. It answers when the person accepts, so an offer nobody accepted ends here. |
+| `holder_consent`      | `the holder's consent`                | The key exchange had not begun.                                                                                |
+| `group_approval`      | `the approval of the group's members` | The issuing root's members had not signed the Grant, the key exchange query or the registry update.            |
+| `registry_update`     | `the issuer's registry update`        | The holder answered, and the issuer's agent had not made the registry update that issues the credential.       |
+
+`expired_phase` is null for an issuance that did not expire. Branch on it, never on the text of the
+reason. An issuance reads `issued` once the registry update is anchored, so one whose holder never
+admits the credential afterwards does not expire.
+
+A request fails in step `agree` or `presentation` with this reason (keri-ts's own words):
 
 ```text
 Request expired: The presentation reached its original exchange deadline
@@ -824,8 +838,8 @@ What a caller must handle:
   runs one of its exchanges or holds a message for delivery; a caller sees nothing of the lifecycle
   but those milliseconds. A process restart is different: keri-ts resumes a group's issuance from
   its stores, so it completes without being reissued. One that keri-ts reports ended fails with
-  keri-ts's reason, or, once expired, with the KRAM reason above. Reissue a failed one
-  (`tests/kernel_credentials_test.ts` restarts the agent mid-issuance).
+  keri-ts's reason, or, once expired, with the reason above that names what it waited for. Reissue a
+  failed one (`tests/kernel_credentials_test.ts` restarts the agent mid-issuance).
 - **No one sends the holder a revocation; its wallet reads it.** `HeldCredential.status` is the last
   state the wallet learned. `refreshCredentialStates(h)` reads the registry of each held credential
   from the tenant's observer (`GET {observer}/registries/{registry}`, open to anyone: the issuer's

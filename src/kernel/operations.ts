@@ -1,5 +1,6 @@
 import type { Member, StoredMember } from "./members.ts";
 import type { AccountLead } from "../account-profile.ts";
+import type { ExpiredWait } from "../keri/issuance-expiry.ts";
 import type { RoundRefusal } from "../keri/round-approval.ts";
 
 /**
@@ -37,13 +38,12 @@ export class PermanentError extends Error {
 }
 
 /**
- * Why an issuance or a verifier's request failed once its exchange passed its own KRAM deadline:
- * keri-ts's expired reasons (issuance.ts and presenting.ts, which do not export them), so the same
- * reason ends the operation whether keri-ts read the exchange expired or refused the agent's own
- * message at that deadline first. Callers recognise expiry by these.
+ * Why a verifier's request failed once its exchange passed its own KRAM deadline: keri-ts's expired
+ * reason (presenting.ts, which does not export it), so the same reason ends the operation whether
+ * keri-ts read the exchange expired or refused the agent's own message at that deadline first.
+ * Callers recognise expiry by it. An issuance's reason names what it waited for
+ * (issuance-expiry.ts); callers recognise its expiry by the step `expired` and `expired_phase`.
  */
-export const ISSUANCE_EXPIRED =
-  "Issuance expired: The selected Grant reached its original exchange deadline";
 export const REQUEST_EXPIRED =
   "Request expired: The presentation reached its original exchange deadline";
 
@@ -232,6 +232,8 @@ export interface IssueOutcome {
   credential?: string;
   grant?: string;
   status?: ExchangeStatus;
+  /** Set once the Grant's exchange deadline ended the issuance: what it still waited for. */
+  expired_phase?: ExpiredWait;
   /** The query or registry update of the Grant's round that keri-ts would not sign, and why. */
   refusal?: RoundRefusal;
 }

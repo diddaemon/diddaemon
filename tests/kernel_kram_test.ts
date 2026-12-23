@@ -77,7 +77,8 @@ const ms = (deadline: string) => Number(timestampMicros(deadline)! / 1000n);
 const dated = (serder: SerderKERI) => ms(serder.stamp!);
 
 const EXPIRED_ISSUANCE =
-  "Issuance expired: The selected Grant reached its original exchange deadline";
+  "Issuance expired: the Grant's exchange deadline passed while it was waiting for the holder's " +
+  "key exchange reply";
 const EXPIRED_REQUEST = "Request expired: The presentation reached its original exchange deadline";
 
 /** Read a signed route once a second (the app allows 120 requests a minute) until `done`. */
@@ -324,7 +325,7 @@ Deno.test({
           o.grant === second.grant
         );
         assert.equal(listed && ms(listed.deadline), second.deadline);
-        yield* expiresAt(
+        const lapsed = yield* expiresAt(
           time,
           second.read,
           second.deadline,
@@ -332,6 +333,7 @@ Deno.test({
           EXPIRED_ISSUANCE,
           "expired",
         );
+        assert.equal(lapsed.body.expired_phase, "holder_key_exchange");
         assert.deepEqual(yield* call(() => listOffers(session)), []);
         yield* refusedLate(() => acceptCredential(session, listed!), listed!.deadline);
         // keri-ts drops the Grant from its escrow at the same deadline; a read of it is then

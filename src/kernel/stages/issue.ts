@@ -17,9 +17,9 @@ import {
   refusedProposal,
   type RoundRefusal,
 } from "../../keri/round-approval.ts";
+import { expiredReason, expiredWait, waitOf } from "../../keri/issuance-expiry.ts";
 import {
   type Holder,
-  ISSUANCE_EXPIRED,
   type IssueOutcome,
   type IssuePayload,
   PermanentError,
@@ -216,8 +216,8 @@ function relearn(net: Net, work: Work): void {
  * escrow, and never authors a second), and follow it until the holder has done its part and the
  * issuer reads `done`. keri-ts resumes a group's issuance after a restart. One it has ended
  * (`expired`, `failed` and the rest) does not resume, so the operation fails with keri-ts's
- * reason, or {@link ISSUANCE_EXPIRED} for an expired one. Once keri-ts reports the Grant's KRAM
- * deadline, that is the operation's deadline.
+ * reason, or for an expired one with what it waited for (issuance-expiry.ts). Once keri-ts reports
+ * the Grant's KRAM deadline, that is the operation's deadline.
  */
 export function* holderGrant(net: Net, work: Work): Operation<Step> {
   const l = net.lane;
@@ -307,12 +307,15 @@ function* followIssuance(net: Net, work: Work, consented: ConsentedGrant): Opera
     read = issuanceStatus(issuance, consented.grant);
   }
   if (read.state === "active") {
+    work.awaited = waitOf(read.phase);
     noteRefusal(work, refused ?? refusedProposal(issuance, consented));
   }
   const status = summary(read);
   work.step = stepOf(status);
-  // keri-ts words each expiry by the phase it stopped in; callers recognise one reason.
-  if (read.state === "expired") throw new PermanentError(ISSUANCE_EXPIRED);
+  if (read.state === "expired") {
+    work.expiredPhase = expiredWait(read.phase, work.awaited);
+    throw new PermanentError(expiredReason(work.expiredPhase));
+  }
   const ended = status.state !== "active" && status.state !== "done";
   if (ended) throw new PermanentError(`Issuance ${status.state}: ${status.reason}`);
   return status.state === "done" ? "next" : "wait";

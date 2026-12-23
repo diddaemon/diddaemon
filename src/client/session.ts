@@ -22,12 +22,14 @@ import {
   addMailbox,
   type AgentRuntime,
   createAgentRuntime,
+  Deck,
   FetchHttpClient,
   type Hab,
   type Habery,
   type KramConfig,
   messagize,
   openHabery,
+  type PosterOutcomes,
   type Relay,
   relayAuthorized,
   resolveOobi,
@@ -35,6 +37,7 @@ import {
   settleRuntimeIngress,
   systemClock,
 } from "keri-ts/runtime";
+import { requireSent } from "../keri/delivery.ts";
 import { walletKramConfig } from "../keri/kram.ts";
 import {
   custodianOf,
@@ -465,7 +468,11 @@ async function meetAgent(store: EdgeStore, relay: Relay): Promise<void> {
   const { hby, runtime, edge } = store;
   if (relayAuthorized(hby, edge.pre, relay)) return;
   await run(function* () {
-    const resolved = yield* resolveOobi({ oobiery: runtime.oobiery, db: hby.db }, relay.oobi);
+    const resolved = yield* resolveOobi(
+      runtime.results,
+      { oobiery: runtime.oobiery, db: hby.db },
+      relay.oobi,
+    );
     if (resolved.status.state !== "resolved") {
       throw new Error(`The account's agent OOBI ${resolved.status.state}`);
     }
@@ -475,7 +482,7 @@ async function meetAgent(store: EdgeStore, relay: Relay): Promise<void> {
         http: runtime.http,
         reactor: runtime.reactor,
         protocol: runtime.protocol,
-        publisher: runtime.kelPublisher,
+        clock: runtime.clock,
       },
       edge,
       relay.aid,
@@ -1034,16 +1041,16 @@ async function deliverToCustodian(
   signed: Uint8Array,
 ): Promise<void> {
   const { postman } = store.runtime;
-  const outcome = await run(function* () {
-    const sent = postman.sendStream({
+  await run(function* () {
+    const outcomes: PosterOutcomes = new Deck();
+    postman.sendStream({
       src: store.edge.pre,
       dest: custodian,
       topic: "/replay",
       msgs: [signed],
-    }, { notify: true });
-    return yield* postman.wait(sent);
+    }, outcomes);
+    yield* requireSent(postman, outcomes, "Delivery to the custodian");
   });
-  if (outcome.kin !== "sent") throw new Error(`Delivering to the custodian ${outcome.kin}`);
 }
 
 /**

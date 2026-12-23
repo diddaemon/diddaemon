@@ -310,7 +310,9 @@ Deno.test({
           message: "",
         });
         assert.equal(
-          (yield* waitForGroupIpex(ops.groupIpex, admit.said, { timeoutMs: 30_000 })).status.state,
+          (yield* waitForGroupIpex(holder.runtime.results, ops.groupIpex, admit.said, {
+            timeoutMs: 30_000,
+          })).status.state,
           "done",
         );
         const issued = yield* poll(first.read, (r) => r.body.state !== "pending", "issued");

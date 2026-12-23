@@ -91,7 +91,9 @@ function* accept(holder: KernelRole, group: string, skip: Set<string>, label: st
   }
   const admit = yield* proposeGroupAdmit(ops.groupIpex, { hab, grant: grant!, message: "" });
   assert.equal(
-    (yield* waitForGroupIpex(ops.groupIpex, admit.said, { timeoutMs: 30_000 })).status.state,
+    (yield* waitForGroupIpex(holder.runtime.results, ops.groupIpex, admit.said, {
+      timeoutMs: 30_000,
+    })).status.state,
     "done",
   );
   console.log(`${label}: accepted in ${Date.now() - started} ms`);
@@ -118,7 +120,10 @@ function clientSession(world: World, device: Device): Session {
     oobis: {
       resolve: (url: string) =>
         run(function* () {
-          const { status } = yield* resolveOobi({ oobiery: runtime.oobiery, db: hby.db }, url);
+          const { status } = yield* resolveOobi(runtime.results, {
+            oobiery: runtime.oobiery,
+            db: hby.db,
+          }, url);
           return { outcome: status.state };
         }),
     },

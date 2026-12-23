@@ -222,7 +222,11 @@ function* registrarRole(agent: ServiceAgent, root: Hab, registry: RegistryUrls):
   if (!located || endpointRoleAccepted(hby, root.pre, Roles.registrar, aid)) return;
   if (!hby.db.getKever(aid)) {
     const oobi = `${registry.registrar}/oobi/${aid}/controller`;
-    const resolved = yield* resolveOobi({ oobiery: runtime.oobiery, db: hby.db }, oobi);
+    const resolved = yield* resolveOobi(
+      runtime.results,
+      { oobiery: runtime.oobiery, db: hby.db },
+      oobi,
+    );
     if (resolved.status.state !== "resolved") {
       throw new Error(`The registrar's OOBI is ${resolved.status.state}`);
     }

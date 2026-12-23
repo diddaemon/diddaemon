@@ -41,9 +41,9 @@ import {
   Roles,
   runAgentRuntime,
   settleRuntimeIngress,
-  systemClock,
   waitForGroupIpex,
 } from "keri-ts/runtime";
+import { deviceClock } from "../fixtures/time.ts";
 import { escrowedSchemaOobis } from "../../src/keri/schemas.ts";
 import type { Agency, AgencyClock } from "../../src/agency/agency.ts";
 import { pinnedRoles, useGatewayIdentity, useRoleInternal } from "./internal.ts";
@@ -500,8 +500,6 @@ function* issuerSchemaOobi(world: World, root: string): Operation<string> {
 
 export type World = ReturnType<typeof openWorld> extends Operation<infer W> ? W : never;
 
-const FAST = { tockMs: 10, sweepTocks: 50 };
-
 interface PairingMember {
   role: "edge" | "service" | "custodian";
   aid: string;
@@ -546,14 +544,13 @@ export function* openDevice(
       sent.push({ method: init?.method ?? "GET", url });
       return fetcher.request(url, init);
     },
-    open: (url, init) => fetcher.open(url, init),
+    open(url, init) {
+      sent.push({ method: init?.method ?? "GET", url });
+      return fetcher.open(url, init);
+    },
   };
-  const runtime = yield* createAgentRuntime(hby, http, systemClock, {
+  const runtime = yield* createAgentRuntime(hby, http, deviceClock, {
     kram: walletKramConfig(config.kram.exchange_lifetime_ms),
-    ownerPacing: FAST,
-    publisherPacing: FAST,
-    protocolPacing: FAST,
-    pollerPacing: FAST,
     mailboxPolling: {
       maxPollDurationMs: 200,
       readIdleTimeoutMs: 200,
@@ -686,7 +683,11 @@ export function* meetAgent(world: World, device: Device, agent: { aid: string; o
 function* authorizeAtAgent(device: Device, agent: { aid: string; oobi: string }) {
   const { hby, runtime } = device.role;
   if (endpointRoleAccepted(hby, device.edge.pre, Roles.mailbox, agent.aid)) return;
-  const resolved = yield* resolveOobi({ oobiery: runtime.oobiery, db: hby.db }, agent.oobi);
+  const resolved = yield* resolveOobi(
+    runtime.results,
+    { oobiery: runtime.oobiery, db: hby.db },
+    agent.oobi,
+  );
   assert.equal(resolved.status.state, "resolved", JSON.stringify(resolved.status));
   const status = yield* addMailbox(
     {
@@ -694,7 +695,7 @@ function* authorizeAtAgent(device: Device, agent: { aid: string; oobi: string })
       http: runtime.http,
       reactor: runtime.reactor,
       protocol: runtime.protocol,
-      publisher: runtime.kelPublisher,
+      clock: runtime.clock,
     },
     device.edge,
     agent.aid,
@@ -870,10 +871,7 @@ export function* rejoin(world: World, enrolled: Device) {
       {
         hby,
         oobiery: runtime.oobiery,
-        clock: runtime.clock,
-        mailboxPoller: runtime.mailboxPoller,
-        kelPublisher: runtime.kelPublisher,
-        rootReplicator: runtime.rootReplicator,
+        results: runtime.results,
       },
       {
         oobi: `${path}/oobi/${group}/mailbox/${agent.aid}`,
@@ -918,7 +916,7 @@ export function* prepareHolder(
       http: runtime.http,
       reactor: runtime.reactor,
       protocol: runtime.protocol,
-      publisher: runtime.kelPublisher,
+      clock: runtime.clock,
     },
     hab,
     aid,
@@ -929,7 +927,11 @@ export function* prepareHolder(
     fetch(`${world.origin}/v1/tenants/${device.tenant}/directory`).then((r) => r.json())
   );
   const { oobi } = directory.participants.find((p: { aid: string }) => p.aid === serviceAccount);
-  const resolved = yield* resolveOobi({ oobiery: runtime.oobiery, db: hby.db }, oobi);
+  const resolved = yield* resolveOobi(
+    runtime.results,
+    { oobiery: runtime.oobiery, db: hby.db },
+    oobi,
+  );
   assert.equal(resolved.status.state, "resolved", JSON.stringify(resolved.status));
 }
 
@@ -990,7 +992,9 @@ export function* receive(holder: Device, group: Hab): Operation<string> {
     120_000,
   );
   const admit = yield* proposeGroupAdmit(ops.groupIpex, { hab: group, grant: grant!, message: "" });
-  const waited = yield* waitForGroupIpex(ops.groupIpex, admit.said, { timeoutMs: 30_000 });
+  const waited = yield* waitForGroupIpex(holder.role.runtime.results, ops.groupIpex, admit.said, {
+    timeoutMs: 30_000,
+  });
   assert.equal(waited.status.state, "done");
   return grant!;
 }

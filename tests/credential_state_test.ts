@@ -62,7 +62,7 @@ function* vacate(agent: ServiceAgent, group: string, issueId: string) {
     registryStore: acdc.store,
   };
   const proposed = yield* proposeRegistryEvent(deps, hab, event, opening);
-  const waited = yield* waitForGroupEvent(runtime.counselor, proposed.event, {
+  const waited = yield* waitForGroupEvent(runtime.results, runtime.counselor, proposed.event, {
     timeoutMs: 30_000,
   });
   assert.equal(waited.status.state, "complete", JSON.stringify(waited.status));
@@ -83,10 +83,10 @@ function* learnRegistry(
   });
   const { runtime } = device.role;
   const imported = yield* importCredentialStream(
+    runtime.results,
     runtime.protocol,
     runtime.vdr!.reger,
     evidence,
-    runtime.clock,
   );
   assert.equal(imported.complete, true, JSON.stringify(imported));
 }
@@ -195,6 +195,7 @@ Deno.test({
         // but it holds none of the issuer's registry, and its observer has none to give.
         yield* withAgent(t.world, t.other.account, function* (agent) {
           const resolved = yield* resolveOobi(
+            agent.runtime.results,
             { oobiery: agent.runtime.oobiery, db: agent.hby.db },
             t.lane.holderOobi,
           );

@@ -294,12 +294,13 @@ Deno.test({
 
       // KRAM keeps an exchange's record for its lifetime plus the retention, and then prunes it:
       // past that keri-ts can no longer read the exchange's deadline, so it can no longer say the
-      // exchange expired. This is why the server keeps a retention.
+      // exchange expired. This is why the server keeps a retention. A runtime's workers prune; these
+      // receivers run none, so the test prunes.
       short.at(T0 + 60_000 + 10_000);
-      yield* short.runtime.protocol.processEscrowsOnce();
+      short.runtime.protocol.kvy.kramer!.prune();
       assert.equal(short.deadline(open), T0 + 60_000, "kept through the retention");
       short.at(T0 + 60_000 + 10_000 + 1);
-      yield* short.runtime.protocol.processEscrowsOnce();
+      short.runtime.protocol.kvy.kramer!.prune();
       assert.equal(short.deadline(open), null, "pruned after it");
 
       for (const r of [short, long]) {

@@ -555,7 +555,11 @@ Deno.test("an agent's controller OOBI resolves under its path", async () => {
     yield* spawn(() => runAgentRuntime(runtime, { pollMailbox: false }));
 
     const oobi = `${agency.url}/keri/custody/default/${aid}/oobi/${aid}/controller`;
-    const { status } = yield* resolveOobi({ oobiery: runtime.oobiery, db: hby.db }, oobi);
+    const { status } = yield* resolveOobi(
+      runtime.results,
+      { oobiery: runtime.oobiery, db: hby.db },
+      oobi,
+    );
     assert.equal(status.state, "resolved", JSON.stringify(status));
     assert.ok(hby.db.getKever(aid), "the resolver holds the agent's KEL");
     assert.ok(endpointRoleAccepted(hby, aid, Roles.controller, aid));

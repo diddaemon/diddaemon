@@ -682,7 +682,12 @@ Deno.test({
           grant: grant!,
           message: "",
         });
-        const admitted = yield* waitForGroupIpex(ops.groupIpex, admit.said, { timeoutMs: 30_000 });
+        const admitted = yield* waitForGroupIpex(
+          holder.runtime.results,
+          ops.groupIpex,
+          admit.said,
+          { timeoutMs: 30_000 },
+        );
         assert.equal(admitted.status.state, "done");
         yield* untilAsync(
           async () => {

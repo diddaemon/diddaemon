@@ -127,10 +127,7 @@ function* wipeAndRejoin(
     {
       hby,
       oobiery: runtime.oobiery,
-      clock: runtime.clock,
-      mailboxPoller: runtime.mailboxPoller,
-      kelPublisher: runtime.kelPublisher,
-      rootReplicator: runtime.rootReplicator,
+      results: runtime.results,
     },
     {
       oobi: lane.holderOobi,
@@ -227,10 +224,10 @@ Deno.test({
           clientOf(agent, second!, group).pullDisclosures(grants)
         );
         const result = yield* importCredentialStream(
+          runtime.results,
           runtime.protocol,
           runtime.vdr!.reger,
           disclosures,
-          runtime.clock,
         );
         assert.equal(result.complete, true, JSON.stringify(result));
         const wallet = new Wallet({
@@ -458,7 +455,7 @@ async function refill(
         (await read(world.sql, (q) => q.tenants.schemas("default"))).map((s) => s.schemer),
       );
       return await run(() =>
-        importCredentialStream(runtime.protocol, runtime.vdr!.reger, bytes, runtime.clock)
+        importCredentialStream(runtime.results, runtime.protocol, runtime.vdr!.reger, bytes)
       );
     },
     rebuild: () => wallet.reconcileAdmissions(),

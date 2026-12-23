@@ -189,7 +189,9 @@ Deno.test({
           message: "",
         });
         assert.equal(
-          (yield* waitForGroupIpex(ops.groupIpex, admit.said, { timeoutMs: 30_000 })).status.state,
+          (yield* waitForGroupIpex(holder.runtime.results, ops.groupIpex, admit.said, {
+            timeoutMs: 30_000,
+          })).status.state,
           "done",
         );
         const operation = yield* poll(status, (r) => r.body.state !== "pending", "issued");
@@ -320,10 +322,15 @@ Deno.test({
         assert.ok(result.body.result.admit);
         // The holder's Grant carried the current issuance opening, so no query was needed and the
         // Admit closed the presentation the holder had consented to answer.
-        const closed = yield* waitForUnblinding(ops.unblinding, first.presentation.said, {
-          timeoutMs: 30_000,
-          role: "responder",
-        });
+        const closed = yield* waitForUnblinding(
+          holder.runtime.results,
+          ops.unblinding,
+          first.presentation.said,
+          {
+            timeoutMs: 30_000,
+            role: "responder",
+          },
+        );
         assert.equal(closed.status.state, "unneeded", JSON.stringify(closed.status));
         const presented: string = result.body.result.presented;
 
@@ -365,10 +372,15 @@ Deno.test({
         // The Grant presented the issuance the holder knew; the verifier knows the revocation, so
         // it queried and the holder opened the revocation from the registry root it holds.
         assert.deepEqual(
-          (yield* waitForUnblinding(ops.unblinding, second.presentation.said, {
-            timeoutMs: 10_000,
-            role: "responder",
-          }))
+          (yield* waitForUnblinding(
+            holder.runtime.results,
+            ops.unblinding,
+            second.presentation.said,
+            {
+              timeoutMs: 10_000,
+              role: "responder",
+            },
+          ))
             .status,
           { state: "done", role: "responder" },
         );
@@ -587,10 +599,7 @@ Deno.test({
         const rejoined = yield* rejoinGroup({
           hby: adminHby,
           oobiery: adminRuntime.oobiery,
-          clock: adminRuntime.clock,
-          mailboxPoller: adminRuntime.mailboxPoller,
-          kelPublisher: adminRuntime.kelPublisher,
-          rootReplicator: adminRuntime.rootReplicator,
+          results: adminRuntime.results,
         }, {
           oobi: `${urlOf(a.agent!)}/oobi/${a.group}/mailbox/${a.agent}`,
           group: a.group,
@@ -622,6 +631,7 @@ Deno.test({
           const ops = runtime.operations!;
           const root = hby.habs.get(b.group)!;
           const resolved = yield* resolveOobi(
+            runtime.results,
             { oobiery: runtime.oobiery, db: hby.db },
             oobiOf(a.group),
           );
@@ -652,7 +662,9 @@ Deno.test({
             message: "",
           });
           assert.equal(
-            (yield* waitForGroupIpex(ops.groupIpex, admit.said, { timeoutMs: 30_000 })).status
+            (yield* waitForGroupIpex(runtime.results, ops.groupIpex, admit.said, {
+              timeoutMs: 30_000,
+            })).status
               .state,
             "done",
           );
@@ -824,7 +836,9 @@ Deno.test({
           message: "",
         });
         assert.equal(
-          (yield* waitForGroupIpex(ops.groupIpex, admit.said, { timeoutMs: 30_000 })).status.state,
+          (yield* waitForGroupIpex(holder.runtime.results, ops.groupIpex, admit.said, {
+            timeoutMs: 30_000,
+          })).status.state,
           "done",
         );
         const operation = yield* poll(

@@ -102,12 +102,12 @@ and `custody` (:8102). The app forwards each role's `/keri/{role}` path to it.
 (`session`, `credentials`, ...), the others by their directory and name (`signing/http`,
 `tenancy/client`, `tenancy/name`). `ops/build-package.sh` compiles them to JavaScript with
 declarations; the `cesr` alias of the sources is `cesr-ts` there, so a consumer needs no alias or
-TypeScript setting. Its dependencies are pinned to the versions the app pins (keri-ts 2.2.11,
-@keri-ts/wallet 2.2.11, cesr-ts 2.2.1, effection 3.6.0, @noble/hashes 2.5.1). Inside this
-repository, `web/` imports the sources by relative path (`../../src/client/session.ts`), with the
-`cesr` alias in `web/vite.config.ts` and `allowImportingTsExtensions` in `web/tsconfig.json`. Deno
-refuses npm packages younger than its minimum dependency age; this build's `deno.lock` was written
-with `deno install --minimum-dependency-age 0` when a pinned package was newer than that age.
+TypeScript setting. Its dependencies are pinned to the versions the app pins (keri-ts 2.3.0,
+@keri-ts/wallet 2.3.0, cesr-ts 2.3.0, effection 3.6.0, @noble/hashes 2.5.1). Inside this repository,
+`web/` imports the sources by relative path (`../../src/client/session.ts`), with the `cesr` alias
+in `web/vite.config.ts` and `allowImportingTsExtensions` in `web/tsconfig.json`. Deno refuses npm
+packages younger than its minimum dependency age; this build's `deno.lock` was written with
+`deno install --minimum-dependency-age 0` when a pinned package was newer than that age.
 
 **From Node** (a server signing for a service-led account, section 4; a server that is a tenant's
 manager uses `src/tenancy/client.ts`, section 10). `deriveEdge` (`src/client/edge.ts`, taking
@@ -991,7 +991,7 @@ The caller library is `src/tenancy/client.ts`. Its imports are `cesr`, `src/sign
 under Deno and Node 24. Install `@diddaemon/client/tenancy/client`
 (`npm install @diddaemon/client`). The server needs:
 
-- Node 24, `keri-ts` 2.2.11 and `effection` 3.6.0 (keri-ts runs inside an Effection scope);
+- Node 24, `keri-ts` 2.3.0 and `effection` 3.6.0 (keri-ts runs inside an Effection scope);
 - an LMDB keystore: `createHabery` from `keri-ts/db/lmdb` opens one on disk through the `lmdb` npm
   package, with a passcode (`bran`) the server keeps secret.
 

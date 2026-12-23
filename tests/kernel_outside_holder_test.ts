@@ -122,11 +122,15 @@ Deno.test({
         });
         yield* until(() => !!grant, "the Grant at the outside holder", 120_000);
 
-        const received = yield* receiveIssuance(holder.runtime.operations!.issuance, {
-          grant: grant!,
-          message: "",
-          timeoutMs: 60_000,
-        });
+        const received = yield* receiveIssuance(
+          holder.runtime.results,
+          holder.runtime.operations!.issuance,
+          {
+            grant: grant!,
+            message: "",
+            timeoutMs: 60_000,
+          },
+        );
         assert.equal(received.outcome, "admitted", JSON.stringify(received));
         const done = yield* poll(
           () => issuer.device.request(`/v1/credential-operations/${issued.body.operation_id}`),

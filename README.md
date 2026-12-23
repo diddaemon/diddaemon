@@ -2,7 +2,7 @@
 
 Account service for client-controlled KERI edges. Its identity kernel (`src/kernel`, see its
 [README](src/kernel/README.md)) creates account roots and runs service-led accounts' credential work
-as durable intents on the keri-ts 2.2.11 library workflows (`keri-ts`, `@keri-ts/hosting`,
+as durable intents on the keri-ts 2.3.0 library workflows (`keri-ts`, `@keri-ts/hosting`,
 `@keri-ts/wallet`), which are pinned here.
 
 ## What the service does today

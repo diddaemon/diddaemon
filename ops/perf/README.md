@@ -34,11 +34,11 @@ time, outcome), and the Agency logs `perf-agent-open {...}` per opening (`src/ru
 
 Each holder's browser is a device Habery as the kernel tests drive it (`tests/helpers/kernel.ts`):
 the same edge key, inception, signed requests, seed request, root adoption and IPEX calls, but in
-Deno with LMDB instead of the browser's IndexedDB, the tests' fast runtime pacing, no page, no
-service worker, no Argon2 password stretching in a page. A holder's tab closes once its account is
-ready, so its CustodyAgent idles out; `wake.ts` stands in for open tabs without their mailbox poll
-streams. The driver runs on the same machine and its own event-loop lag is logged as
-`process: "driver"`: a slow driver inflates the latencies it records.
+Deno with LMDB instead of the browser's IndexedDB, no page, no service worker, no Argon2 password
+stretching in a page. A holder's tab closes once its account is ready, so its CustodyAgent idles
+out; `wake.ts` stands in for open tabs without their mailbox poll streams. The driver runs on the
+same machine and its own event-loop lag is logged as `process: "driver"`: a slow driver inflates the
+latencies it records.
 
 ## Result fields
 

@@ -64,10 +64,15 @@ Deno.test({
         assert.equal(revoked.body.state, "revoked", JSON.stringify(revoked.body));
         const second = yield* present(world, serviceAccount, device, wallet, lane, "relay-2");
         assert.deepEqual(
-          (yield* waitForUnblinding(runtime.operations!.unblinding, second.presentation.said, {
-            timeoutMs: 10_000,
-            role: "responder",
-          })).status,
+          (yield* waitForUnblinding(
+            runtime.results,
+            runtime.operations!.unblinding,
+            second.presentation.said,
+            {
+              timeoutMs: 10_000,
+              role: "responder",
+            },
+          )).status,
           { state: "done", role: "responder" },
         );
         assert.equal(second.result.body.state, "failed", JSON.stringify(second.result.body));

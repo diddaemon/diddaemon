@@ -283,8 +283,12 @@ Deno.test({
           "the Apply at the holder",
           120_000,
         );
-        const waiting = yield* issuer.device.request(asked.body.status_url);
-        assert.equal(waiting.body.state, "awaiting_offer", JSON.stringify(waiting.body));
+        // The holder may have the Apply before the agent's report of it reaches the gateway.
+        yield* poll(
+          () => issuer.device.request(asked.body.status_url),
+          (r) => r.body.state === "awaiting_offer",
+          "the request to wait on the holder's Offer",
+        );
 
         // The verifier's agent restarts while its request waits on the holder's Offer.
         yield* world.restartAgent();

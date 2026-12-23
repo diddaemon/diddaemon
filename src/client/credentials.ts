@@ -403,7 +403,7 @@ export interface PresentOptions {
  * Answer a verifier's Apply with a held credential: offer it, wait for the verifier's Agree, then
  * grant it in answer to the Agree. Then consent to answer the verifier's Unblind, so a verifier
  * that knows a newer registry state (a revocation) learns it from this wallet, which holds the
- * registry root. The edge is the group's only acting member, and so the proposer the group elects.
+ * registry root. The edge is the group's only acting member, and so the proposer of each message.
  * A request already answered, here or on another device (the wallet restored its history, or
  * custody's last status listed it: {@link Session.custodyAnswered}), rejects with
  * {@link OperationFailedError} before anything is signed (one that expired and is no

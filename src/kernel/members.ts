@@ -27,10 +27,10 @@ export interface GroupKeys {
 }
 
 /**
- * The ordered member list of an account. The lead comes first, because keri-ts elects the member
- * that runs credential exchanges by the lowest signature index on the latest establishment event:
- * the account's lead. A service-led account has its service first, then its edge; an edge-led
- * account has no service. The account's one custodian is last.
+ * The ordered member list of an account. The lead comes first, and proposes the account's
+ * credential exchanges: keri-ts runs a Grant's key exchange at the member that proposes it. A
+ * service-led account has its service first, then its edge; an edge-led account has no service.
+ * The account's one custodian is last.
  */
 export function accountMembers(
   lead: AccountLead,

@@ -26,7 +26,6 @@ import {
   createAgentRuntime,
   endpointRoleAccepted,
   FetchHttpClient,
-  groupIssuanceElection,
   type Hab,
   type Habery,
   type HttpClient,
@@ -1007,9 +1006,8 @@ export function* operation(world: World, id: string) {
  * Enroll one account through a new device, as the browser does: a holder's edge authors and
  * posts the root's inception, a service-led account's agent authors it; once the account is ready the
  * device adopts the accepted root. Then check every member store agrees on the result: the
- * expected key state, the lead's signature at index 0 and no other, and the lead elected, all in
- * the tenant's Agencies and under its path segment. `ms` is sign-up's email proof to the account
- * ready. A service-led account's edge then names its agent its mailbox, as its first sign-in does;
+ * expected key state, the lead's signature at index 0 and no other, all in the tenant's Agencies
+ * and under its path segment. `ms` is sign-up's email proof to the account ready. A service-led account's edge then names its agent its mailbox, as its first sign-in does;
  * `signIn: false` leaves that out, as a manager's enrollment does. `key` is the edge's key (random
  * by default), so a test can enroll the edge a password derives.
  */
@@ -1135,11 +1133,6 @@ export function* enroll(
         // The lead signed alone; custody signed nothing.
         const indices = role.hby.db.sigs.get([group!.aid, head]).map((s) => s.index);
         assert.deepEqual(indices, [0], `${name} holds the lead's signature alone`);
-      }
-      for (const [name, role] of holders) {
-        const election = groupIssuanceElection(role.runtime.operations!.issuance, group!.aid);
-        assert.equal(election.custodian, leadAid, `${name} elects the lead`);
-        assert.equal(election.lead, name === (lead === "edge" ? "device" : "agent"), name);
       }
     });
     return {

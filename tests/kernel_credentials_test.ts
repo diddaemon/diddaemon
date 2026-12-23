@@ -21,7 +21,6 @@ import { createWalletBaser } from "@keri-ts/wallet/lmdb";
 import {
   answerUnblind,
   approveGroupIssuanceExchange,
-  groupIssuanceElection,
   type Habery,
   issuanceStatus,
   pendingGroupGrants,
@@ -173,7 +172,6 @@ Deno.test({
         yield* withAgent(world, serviceAccount.account, function* (agent) {
           assert.equal(agent.hby, running, "the issuer's agent was reopened mid-issuance");
         });
-        assert.equal(groupIssuanceElection(ops.issuance, holderAccount.group).lead, true);
         approveGroupIssuanceExchange(ops.issuance, grant!);
         yield* until(
           () => {
@@ -204,7 +202,7 @@ Deno.test({
         yield* closeServiceAgents(world);
 
         // Request a presentation, present from the wallet, answer the verifier's Unblind as the
-        // holder group's elected member, and read the verifier's record.
+        // holder group's lead, and read the verifier's record.
         const wallet = new Wallet({
           hby: holder.hby,
           registry: holder.runtime.acdc!.store,
@@ -283,7 +281,7 @@ Deno.test({
             "the presentation Grant at the holder",
           );
           // The browser wallet's half (its `credentials.unblind`, as this device has no wallet
-          // API): consent to answer, naming the member the group elects.
+          // API): consent to answer, naming the lead as proposer.
           answerUnblind(ops.unblinding, presentation.said, {
             states: ["issued", "revoked", ""],
             proposer: holderAccount.lead,
@@ -645,7 +643,6 @@ Deno.test({
             "the Grant at B's agent",
             120_000,
           );
-          assert.equal(groupIssuanceElection(ops.issuance, b.group).lead, true);
           approveGroupIssuanceExchange(ops.issuance, grant!);
           yield* until(
             () => {

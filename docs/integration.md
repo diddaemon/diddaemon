@@ -56,11 +56,11 @@ edge-led account that holds (section 10.5).
   nothing can rotate the root without it. Custody signs no inception: the root's lead authors and
   signs it at enrollment (section 6 and `src/kernel/README.md`), and custody checks it is the event
   it expects and joins. There are no pre-made roots and no proposals of root events.
-- **Lead** = first in key order. keri-ts elects the member that runs credential exchanges by the
-  lowest signature index on the latest establishment event. So an edge-led holder's wallet is the
-  one that proposes its Offer, Grant and Admit; a service-led issuer's or verifier's agent proposes
-  its Grant, Apply, Agree and Admit with no browser involved. Edge and service weigh "1": the lead
-  alone completes an event.
+- **Lead** = first in key order. The lead proposes the account's credential exchanges, and in
+  keri-ts the member that proposes a group's Grant runs its key exchange. So an edge-led holder's
+  wallet is the one that proposes its Offer, Grant and Admit; a service-led issuer's or verifier's
+  agent proposes its Grant, Apply, Agree and Admit with no browser involved. Edge and service weigh
+  "1": the lead alone completes an event.
 - **Rotation of the root to a new edge** is built in the kernel only (`src/kernel/README.md`,
   "Rotation"): the root's lead authors it (an edge-led account's new edge; a service-led account's
   service signer) and custody countersigns last, only the event it computed and only once the lead's

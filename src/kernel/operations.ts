@@ -1,5 +1,6 @@
 import type { Member, StoredMember } from "./members.ts";
 import type { AccountLead } from "../account-profile.ts";
+import type { RoundRefusal } from "../keri/round-approval.ts";
 
 /**
  * The kernel's operations. Every kind runs as stages over the roles' durable queues
@@ -231,6 +232,8 @@ export interface IssueOutcome {
   credential?: string;
   grant?: string;
   status?: ExchangeStatus;
+  /** The query or registry update of the Grant's round that keri-ts would not sign, and why. */
+  refusal?: RoundRefusal;
 }
 
 /** What a revocation ends with: the revocation update's SAID. */

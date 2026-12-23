@@ -20,7 +20,6 @@ import { Wallet } from "@keri-ts/wallet";
 import { createWalletBaser } from "@keri-ts/wallet/lmdb";
 import {
   answerUnblind,
-  approveGroupIssuanceExchange,
   type Habery,
   issuanceStatus,
   pendingGroupGrants,
@@ -52,6 +51,7 @@ import {
   adoptRoot,
   discovered,
   enroll,
+  exchangeAsHolder,
   meetAgent,
   obtainSeed,
   openDevice,
@@ -172,15 +172,7 @@ Deno.test({
         yield* withAgent(world, serviceAccount.account, function* (agent) {
           assert.equal(agent.hby, running, "the issuer's agent was reopened mid-issuance");
         });
-        approveGroupIssuanceExchange(ops.issuance, grant!);
-        yield* until(
-          () => {
-            const read = issuanceStatus(ops.issuance, grant!);
-            return read.state === "active" && read.needs === "admit";
-          },
-          "the holder's turn to admit",
-          120_000,
-        );
+        yield* exchangeAsHolder(holder.runtime, { grant: grant!, group: holderAccount.group });
         const admit = yield* proposeGroupAdmit(ops.groupIpex, {
           hab: holderAccountHab,
           grant: grant!,
@@ -643,16 +635,7 @@ Deno.test({
             "the Grant at B's agent",
             120_000,
           );
-          approveGroupIssuanceExchange(ops.issuance, grant!);
-          yield* until(
-            () => {
-              const read = issuanceStatus(ops.issuance, grant!);
-              if (read.state !== "active") throw new Error(`holder: ${JSON.stringify(read)}`);
-              return read.needs === "admit";
-            },
-            "B's turn to admit",
-            120_000,
-          );
+          yield* exchangeAsHolder(runtime, { grant: grant!, group: b.group }, "B");
           const admit = yield* proposeGroupAdmit(ops.groupIpex, {
             hab: root,
             grant: grant!,
@@ -818,15 +801,7 @@ Deno.test({
           "the Grant at the holder",
           120_000,
         );
-        approveGroupIssuanceExchange(ops.issuance, grant!);
-        yield* until(
-          () => {
-            const read = issuanceStatus(ops.issuance, grant!);
-            return read.state === "active" && read.needs === "admit";
-          },
-          "the holder's turn to admit",
-          120_000,
-        );
+        yield* exchangeAsHolder(holder.runtime, { grant: grant!, group: holderAccount.group });
         const admit = yield* proposeGroupAdmit(ops.groupIpex, {
           hab: holderAccountHab,
           grant: grant!,

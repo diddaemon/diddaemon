@@ -6,6 +6,8 @@ import type { InboxItem } from "../../core/ports/inbox.ts";
 import type { RoleDatabase } from "../../core/ports/role-stores.ts";
 import type { IssuerEvidence, RegistryUrls } from "../credentials.ts";
 import type { Decision } from "../operations.ts";
+import type { RootTurn } from "./root-turn.ts";
+import type { RoundRefusal } from "../../keri/round-approval.ts";
 import type { Lane } from "../lane.ts";
 import type { ServiceAgent } from "../../agency/agent.ts";
 
@@ -56,6 +58,8 @@ export interface Work {
   credential?: SerderACDC;
   /** The issuance Grant this run proposed. */
   grant?: string;
+  /** The last proposal of the issuance's round that keri-ts refused to sign. */
+  refusal?: RoundRefusal;
   /** The holder OOBIs this run asked keri-ts to resolve in its current round of learning. */
   begun?: string[];
   /** How many times this run learned the holder again, and not before when it tries next. */
@@ -101,6 +105,8 @@ export interface Net {
   /** The clock deadlines are read on. */
   clock: Clock;
   registry: RegistryUrls;
+  /** The turn to sign for the account's root, which `rootWrites` and `exchanges` share. */
+  rootTurn: RootTurn;
   /** The operations of this Agent that are in flight, so none is taken in twice. */
   inFlight: Set<string>;
 }

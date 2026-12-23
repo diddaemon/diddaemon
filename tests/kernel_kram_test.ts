@@ -20,7 +20,6 @@ import { Wallet } from "@keri-ts/wallet";
 import { createWalletBaser } from "@keri-ts/wallet/lmdb";
 import {
   answerUnblind,
-  approveGroupIssuanceExchange,
   exchange,
   issuanceStatus,
   pendingApplies,
@@ -49,6 +48,7 @@ import { useShiftedTime } from "./fixtures/time.ts";
 import {
   discovered,
   enroll,
+  exchangeAsHolder,
   openWorld,
   pendingGrants,
   prepareHolder,
@@ -299,11 +299,7 @@ Deno.test({
         const first = yield* offer(lane);
         assert.equal(first.deadline, dated(first.serder) + 90_000);
         time.set(first.deadline - 20_000);
-        approveGroupIssuanceExchange(ops.issuance, first.grant);
-        yield* until(() => {
-          const read = issuanceStatus(ops.issuance, first.grant);
-          return read.state === "active" && read.needs === "admit";
-        }, "the holder's turn to admit");
+        yield* exchangeAsHolder(holder.runtime, { grant: first.grant, group: hab.pre });
         const admit = yield* proposeGroupAdmit(ops.groupIpex, {
           hab,
           grant: first.grant,

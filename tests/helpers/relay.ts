@@ -18,14 +18,12 @@ import { createHabery } from "keri-ts/db/lmdb";
 import {
   addMailbox,
   answerUnblind,
-  approveGroupIssuanceExchange,
   completeGroupMailbox,
   createAgentRuntime,
   endpointRoleAccepted,
   FetchHttpClient,
   type Hab,
   type HttpClient,
-  issuanceStatus,
   listGroupDisclosures,
   messagize,
   posterDelivery,
@@ -52,6 +50,7 @@ import {
   authorAsEdge,
   type Device,
   type enroll,
+  exchangeAsHolder,
   openIssuance,
   operation,
   pendingGrants,
@@ -326,15 +325,7 @@ export function* receiveCredential(
         "the CustodyAgent holds the service-led account root's agent end role",
       );
     });
-    approveGroupIssuanceExchange(ops.issuance, grant!);
-    yield* until(
-      () => {
-        const read = issuanceStatus(ops.issuance, grant!);
-        return read.state === "active" && read.needs === "admit";
-      },
-      "the edge's turn to admit",
-      120_000,
-    );
+    yield* exchangeAsHolder(runtime, { grant: grant!, group: group });
     const admit = yield* proposeGroupAdmit(ops.groupIpex, {
       hab: groupHab,
       grant: grant!,

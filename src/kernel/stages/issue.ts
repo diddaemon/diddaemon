@@ -2,6 +2,7 @@ import { type Hab, Schemer } from "keri-ts/runtime";
 import type { Operation } from "effection";
 import {
   beginOobi,
+  groupRoundProposals,
   groupSigningMembers,
   issuanceStatus,
   localGroupMember,
@@ -10,6 +11,12 @@ import {
 } from "keri-ts/runtime";
 import { base64ToBytes } from "../../keri/bytes.ts";
 import { pinSchemers } from "../../keri/schemas.ts";
+import {
+  approveConsentedRound,
+  type ConsentedGrant,
+  refusedProposal,
+  type RoundRefusal,
+} from "../../keri/round-approval.ts";
 import {
   type Holder,
   ISSUANCE_EXPIRED,
@@ -28,6 +35,7 @@ import {
 } from "../lane.ts";
 import { retryAt } from "../../core/flow/backoff.ts";
 import { anchorStep, refuseUnreachable, rootHab } from "./anchor.ts";
+import { inTurn } from "./root-turn.ts";
 import type { Net, Step, Work } from "./work.ts";
 
 const payloadOf = (work: Work) => work.item.payload as IssuePayload;
@@ -227,7 +235,7 @@ export function* holderGrant(net: Net, work: Work): Operation<Step> {
   );
   if (!found) return yield* proposeGrant(net, work, hab, payload);
   work.grant = found;
-  return followIssuance(net, work, found);
+  return yield* followIssuance(net, work, { grant: found, group: hab.pre });
 }
 
 /**
@@ -282,22 +290,62 @@ function stepOf(status: ReturnType<typeof summary>): string {
   return status.phase ?? status.state;
 }
 
-function followIssuance(net: Net, work: Work, grant: string): Step {
+/**
+ * One look at the issuance: approve what its round asks the service signer to sign, then read where
+ * it is. The account asked for this issuance and the agent proposed its Grant, which is the consent
+ * the approval policy needs (round-approval.ts). Nothing is signed once the operation's deadline
+ * has passed, since the operation then fails.
+ */
+function* followIssuance(net: Net, work: Work, consented: ConsentedGrant): Operation<Step> {
   const issuance = net.lane.ops.issuance;
-  const status = summary(issuanceStatus(issuance, grant));
+  let read = issuanceStatus(issuance, consented.grant);
+  if ("deadline" in read && read.deadline) work.deadline = microsDate(read.deadline);
+  let refused: RoundRefusal | undefined;
+  const isInTime = net.clock.now() < work.deadline;
+  if (read.state === "active" && read.needs === "approval" && isInTime) {
+    refused = yield* inTurn(net.rootTurn, () => approveConsentedRound(issuance, consented));
+    read = issuanceStatus(issuance, consented.grant);
+  }
+  if (read.state === "active") {
+    noteRefusal(work, refused ?? refusedProposal(issuance, consented));
+  }
+  const status = summary(read);
   work.step = stepOf(status);
-  if (status.deadline) work.deadline = microsDate(status.deadline);
   // keri-ts words each expiry by the phase it stopped in; callers recognise one reason.
-  if (status.state === "expired") throw new PermanentError(ISSUANCE_EXPIRED);
+  if (read.state === "expired") throw new PermanentError(ISSUANCE_EXPIRED);
   const ended = status.state !== "active" && status.state !== "done";
   if (ended) throw new PermanentError(`Issuance ${status.state}: ${status.reason}`);
   return status.state === "done" ? "next" : "wait";
 }
 
 /**
+ * Record a proposal of the round that keri-ts refuses to sign on the operation: in its outcome, and
+ * as its last error while it waits. The operation goes on: a proposal made again may be signed.
+ */
+export function noteRefusal(work: Work, refusal: RoundRefusal | undefined): void {
+  if (work.refusal && !refusal) work.lastError = null;
+  work.refusal = refusal;
+  if (!refusal) return;
+  const { kind, reason } = refusal;
+  work.lastError = `The account's agent did not sign the issuance's ${kind}: ${reason}`;
+}
+
+/**
+ * Whether the account signed the registry update that issues the credential. It takes effect
+ * whatever the operation says, so from then on no deadline of the operation fails it; keri-ts ends
+ * one that is never anchored.
+ */
+function isUpdateSigned(net: Net, regid: string, { grant, group }: ConsentedGrant): boolean {
+  const { acdc, ops } = net.lane;
+  if (acdc.store.headEvent(regid)?.ilk === "bup") return true;
+  return groupRoundProposals(ops.issuance, { grant, group })
+    .some(({ kind, approved }) => kind === "bup" && approved);
+}
+
+/**
  * What an issuance's keystore says so far, whatever stage it is in: its registry, the credential
- * and Grant it made, and the issuance's status, whether only a publication remains (the
- * credential is issued: no deadline fails it), and keri-ts's own phase of the issuance, which is
+ * and Grant it made, and the issuance's status, whether no deadline fails it any more (the
+ * credential is issued, or its update is signed), and keri-ts's own phase of the issuance, which is
  * the step a finished issuance shows.
  */
 export function issueEvidence(
@@ -323,7 +371,8 @@ export function issueEvidence(
   const status = summary(issuanceStatus(l.ops.issuance, grant));
   return {
     outcome: { ...outcome, grant, status },
-    settled: status.state === "done",
+    settled: status.state === "done" ||
+      isUpdateSigned(net, registry.regk, { grant, group: hab.pre }),
     step: stepOf(status),
     ...(status.deadline ? { deadline: microsDate(status.deadline) } : {}),
   };

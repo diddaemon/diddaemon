@@ -9,14 +9,7 @@ import { openRotationOn, writing } from "./helpers/unit-of-work.ts";
 import { strict as assert } from "node:assert";
 import type { SerderKERI, Siger, Signer } from "cesr";
 import { call, type Operation, run, scoped, sleep } from "effection";
-import {
-  approveGroupIssuanceExchange,
-  issuanceStatus,
-  messagize,
-  proposeGroupAdmit,
-  Roles,
-  waitForGroupIpex,
-} from "keri-ts/runtime";
+import { messagize, proposeGroupAdmit, Roles, waitForGroupIpex } from "keri-ts/runtime";
 import { rootInception, rootRotation } from "../src/keri/root.ts";
 import { deliver } from "../src/kernel/keri.ts";
 
@@ -35,6 +28,7 @@ import {
   custodySeed,
   discovered,
   enroll,
+  exchangeAsHolder,
   gatewayRow,
   obtainSeed,
   openDevice,
@@ -668,15 +662,7 @@ Deno.test({
           "the Grant at the holder",
           120_000,
         );
-        approveGroupIssuanceExchange(ops.issuance, grant!);
-        yield* until(
-          () => {
-            const read = issuanceStatus(ops.issuance, grant!);
-            return read.state === "active" && read.needs === "admit";
-          },
-          "the holder's turn to admit",
-          120_000,
-        );
+        yield* exchangeAsHolder(holder.runtime, { grant: grant!, group: holderAccount.group });
         const admit = yield* proposeGroupAdmit(ops.groupIpex, {
           hab: holderAccountHab,
           grant: grant!,

@@ -7,8 +7,6 @@
 import { strict as assert } from "node:assert";
 import { type Operation, run, sleep } from "effection";
 import {
-  approveGroupIssuanceExchange,
-  issuanceStatus,
   pendingGroupGrants,
   pinSchemaBytes,
   proposeGroupAdmit,
@@ -23,6 +21,7 @@ import {
   type Device,
   discovered,
   enroll,
+  exchangeAsHolder,
   openWorld,
   pendingGrants,
   prepareHolder,
@@ -73,22 +72,7 @@ function* accept(holder: KernelRole, group: string, skip: Set<string>, label: st
     120_000,
   );
   const started = Date.now();
-  approveGroupIssuanceExchange(ops.issuance, grant!);
-  try {
-    yield* until(
-      () => {
-        const read = issuanceStatus(ops.issuance, grant!);
-        if (read.state !== "active") throw new Error(`issuance ${JSON.stringify(read)}`);
-        return read.needs === "admit";
-      },
-      `${label}: the holder's turn to admit`,
-      120_000,
-    );
-  } catch (error) {
-    // A holder with no route to the issuer stays in exchangingKeys; its outbox failure says why.
-    const status = JSON.stringify(issuanceStatus(ops.issuance, grant!));
-    throw new Error(`${(error as Error).message}: ${status}`);
-  }
+  yield* exchangeAsHolder(holder.runtime, { grant: grant!, group }, label);
   const admit = yield* proposeGroupAdmit(ops.groupIpex, { hab, grant: grant!, message: "" });
   assert.equal(
     (yield* waitForGroupIpex(holder.runtime.results, ops.groupIpex, admit.said, {

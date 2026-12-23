@@ -45,7 +45,12 @@ import type { InboxItem } from "../../core/ports/inbox.ts";
 import { Requeue } from "../../core/flow/requeue.ts";
 import type { ReportBody } from "../../core/ports/gateway-reports.ts";
 import { commit, readView, unitOfWork } from "../../core/ports/unit-of-work.ts";
-import { ISSUANCE_EXPIRED, PermanentError, REQUEST_EXPIRED } from "../operations.ts";
+import {
+  ISSUANCE_EXPIRED,
+  type IssueOutcome,
+  PermanentError,
+  REQUEST_EXPIRED,
+} from "../operations.ts";
 import { authorings, type EnrollWork, enrollWorkOf, introductions } from "./agent-enroll.ts";
 import { CAPACITY, POLL_MS, startDown, storeDown } from "./item.ts";
 import { holderGrant, issuanceRegistry, issueEvidence, registryAnchor } from "./issue.ts";
@@ -77,8 +82,20 @@ interface Evidence {
   deadline?: Date;
 }
 
-/** One `switch` on the kind: the evidence each staged kind leaves in the keystore. */
+/**
+ * The item's evidence: what its keystore holds, and what this run noted of an issuance that the
+ * keystore does not say: what keri-ts refused to sign.
+ */
 function evidenceOf(net: Net, work: Work): Evidence {
+  const evidence = keystoreEvidence(net, work);
+  const noted: IssueOutcome = {
+    ...(work.refusal ? { refusal: work.refusal } : {}),
+  };
+  return { ...evidence, outcome: { ...evidence.outcome, ...noted } };
+}
+
+/** One `switch` on the kind: the evidence each staged kind leaves in the keystore. */
+function keystoreEvidence(net: Net, work: Work): Evidence {
   try {
     switch (work.item.kind) {
       case "issue":

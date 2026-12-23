@@ -29,7 +29,6 @@ import {
   type Hab,
   type Habery,
   type HttpClient,
-  issuanceStatus,
   messagize,
   oobiStatus,
   pendingGroupGrants,
@@ -41,8 +40,10 @@ import {
   runAgentRuntime,
   settleRuntimeIngress,
   waitForGroupIpex,
+  waitForIssuance,
 } from "keri-ts/runtime";
 import { deviceClock } from "../fixtures/time.ts";
+import { approveConsentedRound, type ConsentedGrant } from "../../src/keri/round-approval.ts";
 import { escrowedSchemaOobis } from "../../src/keri/schemas.ts";
 import type { Agency, AgencyClock } from "../../src/agency/agency.ts";
 import { pinnedRoles, useGatewayIdentity, useRoleInternal } from "./internal.ts";
@@ -972,24 +973,44 @@ export function pendingGrants(role: { hby: Habery; runtime: AgentRuntime }, grou
   return pendingGroupGrants(role.runtime.operations!.issuance, { group });
 }
 
-/** The holder's half of an issuance, as the wallet does it: consent, then Admit. */
-export function* receive(holder: Device, group: Hab): Operation<string> {
+/**
+ * The holder's half of the key exchange of `grant`, as the client library does it for an accepted
+ * offer: consent to it, approve what its round asks the member to sign (src/keri/round-approval.ts),
+ * and return once it is the holder's turn to admit.
+ */
+export function* exchangeAsHolder(
+  runtime: AgentRuntime,
+  consented: ConsentedGrant,
+  what = "the holder",
+): Operation<void> {
+  const { issuance } = runtime.operations!;
+  approveGroupIssuanceExchange(issuance, consented.grant);
+  while (true) {
+    const { status, outcome } = yield* waitForIssuance(
+      runtime.results,
+      issuance,
+      consented.grant,
+      { timeoutMs: 120_000, want: "approval" },
+    );
+    const read = JSON.stringify(status);
+    assert.ok(outcome !== "timed-out" && status.state === "active", `${what}: ${read}`);
+    if (status.needs === "admit") return;
+    assert.equal(yield* approveConsentedRound(issuance, consented), undefined, `${what}: ${read}`);
+  }
+}
+
+/** The holder's half of an issuance, as the wallet does it: consent to `chosen`, or to the first Grant, then Admit. */
+export function* receive(holder: Device, group: Hab, chosen?: string): Operation<string> {
   const ops = holder.role.runtime.operations!;
   let grant: string | undefined;
   yield* until(
-    () => !!(grant = pendingGrants(holder.role, group)[0]?.grant),
+    () =>
+      !!(grant = pendingGrants(holder.role, group)
+        .find((pending) => !chosen || pending.grant === chosen)?.grant),
     "the Grant at the holder",
     120_000,
   );
-  approveGroupIssuanceExchange(ops.issuance, grant!);
-  yield* until(
-    () => {
-      const read = issuanceStatus(ops.issuance, grant!);
-      return read.state === "active" && read.needs === "admit";
-    },
-    "the holder's turn to admit",
-    120_000,
-  );
+  yield* exchangeAsHolder(holder.role.runtime, { grant: grant!, group: group.pre });
   const admit = yield* proposeGroupAdmit(ops.groupIpex, { hab: group, grant: grant!, message: "" });
   const waited = yield* waitForGroupIpex(holder.role.runtime.results, ops.groupIpex, admit.said, {
     timeoutMs: 30_000,

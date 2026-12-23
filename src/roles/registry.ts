@@ -545,7 +545,8 @@ function* useComponent(
     }
   });
   const hab = hby.habByName(alias) ?? hby.makeHab(alias);
-  yield* spawn(() => runAgentRuntime(runtime, { hab }));
+  // No component has a mailbox: what it learns, it is sent or pulls itself.
+  yield* spawn(() => runAgentRuntime(runtime, { hab, pollMailbox: false }));
   return { hby, runtime, hab };
 }
 

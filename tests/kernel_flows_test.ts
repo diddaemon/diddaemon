@@ -159,7 +159,8 @@ Deno.test({
           "the issuance to end",
         );
         assert.equal(done.body.state, "issued", JSON.stringify(done.body));
-        assert.equal(done.body.step, "issued", "the step is keri-ts's own phase");
+        // keri-ts's own phase: `shared` when the holder's Admit came before the agent's last look.
+        assert.ok(["issued", "shared"].includes(done.body.step), done.body.step);
         const finished = yield* rowOf(world, id);
         assert.equal(finished.status, "done");
         yield* withAgent(world, issuer.account, function* (agent) {

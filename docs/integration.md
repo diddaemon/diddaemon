@@ -415,7 +415,7 @@ credential_operation (revoke), status_url}`.
 whose offer ran out of time still waited for, else null (section 8). `step` is keri-ts's own phase
 of the workflow the operation's agent last waited on, or `null` before it began one: the registry
 anchor's Counselor stage (`signatures`, ...), the holder's OOBI (`pending`), the introduction
-(`delivering`), the issuance (`awaitingExchangeConsent`, `exchangingKeys`, ..., `issued`,
+(`delivering`), the issuance (`awaitingExchangeConsent`, `exchangingKeys`, ..., `issued`, `shared`,
 `admitted`). It is shown for progress and in a failure; it is not a stable enumeration (it follows
 keri-ts), so branch on `state`, not on `step`. Earlier builds named diddaemon's own steps here.
 

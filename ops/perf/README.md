@@ -24,6 +24,7 @@ repeated issuances by the one issuer to the first of them.
 | `load.ts`       | the driver; one JSON line per enrollment, credential flow and level mark                  |
 | `sample.ts`     | per process every 5 s: CPU since the last sample, RSS, fds, LMDB envs, PG connections     |
 | `profile.ts`    | a CPU profile of a role through its inspector, with the top frames                        |
+| `idle.sh`       | what each process costs with no traffic: `idle.sh <state-dir> [tenants] [seconds]`        |
 | `wake.ts`       | keeps enrolled holders' CustodyAgents open by reading their OOBIs, as open tabs do        |
 
 With `DIDDAEMON_PERF_SAMPLE_MS` set, every process logs `perf {...}` (event-loop lag, memory, open

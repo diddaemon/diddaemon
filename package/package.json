@@ -1,6 +1,6 @@
 {
   "name": "@diddaemon/client",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "DIDDaemon's browser client, server-side issuer client, request signing and Tenancy API caller",
   "license": "Apache-2.0",
   "homepage": "https://github.com/diddaemon/diddaemon#readme",

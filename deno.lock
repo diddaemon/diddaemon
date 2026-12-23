@@ -10,21 +10,21 @@
     "jsr:@std/path@^1.1.5": "1.1.6",
     "jsr:@std/path@^1.1.6": "1.1.6",
     "jsr:@std/testing@1.0.20": "1.0.20",
-    "npm:@keri-ts/hosting@2.2.11": "2.2.11",
+    "npm:@keri-ts/hosting@2.3.0": "2.3.0",
     "npm:@keri-ts/lmdb-js@3.5.10-v1.2": "3.5.10-v1.2",
-    "npm:@keri-ts/observer@2.2.9": "2.2.9",
-    "npm:@keri-ts/registrar@2.2.9": "2.2.9",
-    "npm:@keri-ts/wallet@2.2.11": "2.2.11",
+    "npm:@keri-ts/observer@2.2.10": "2.2.10",
+    "npm:@keri-ts/registrar@2.2.10": "2.2.10",
+    "npm:@keri-ts/wallet@2.3.0": "2.3.0",
     "npm:@noble/hashes@2.5.1": "2.5.1",
     "npm:@playwright/test@1.62.1": "1.62.1",
     "npm:@types/node@24.19.5": "24.19.5",
     "npm:@types/react-dom@19.2.7": "19.2.7_@types+react@19.2.18",
     "npm:@types/react@19.2.18": "19.2.18",
     "npm:@vitejs/plugin-react@6.1.1": "6.1.1_vite@8.4.5_@types+node@24.19.5",
-    "npm:cesr-ts@2.2.1": "2.2.1",
+    "npm:cesr-ts@2.3.0": "2.3.0",
     "npm:effection@3.6.0": "3.6.0",
     "npm:fake-indexeddb@6.2.5": "6.2.5",
-    "npm:keri-ts@2.2.11": "2.2.11",
+    "npm:keri-ts@2.3.0": "2.3.0",
     "npm:postgres@4.3.0": "4.3.0",
     "npm:react-dom@19.2.8": "19.2.8_react@19.2.8",
     "npm:react@19.2.8": "19.2.8",
@@ -125,7 +125,7 @@
         "@inquirer/figures",
         "@inquirer/type",
         "@types/mute-stream",
-        "@types/node@22.20.5",
+        "@types/node@22.20.8",
         "@types/wrap-ansi",
         "ansi-escapes",
         "cli-width",
@@ -156,8 +156,8 @@
     "@keri-ts/hash-wasm@4.14.0": {
       "integrity": "sha512-yKjWch79qGHM9pLKjSMKbWOnfKghb/CarG5wXcYkdMVheoS101yWQONjHBFSY3VKjIZxfVqQZ5b0c0zZg+oEJw=="
     },
-    "@keri-ts/hosting@2.2.11": {
-      "integrity": "sha512-TaIQJqPP90jH7Sh5cIxJkuAXzqvm4cm+vNrmB2b8Ufi+nsaWEwlx/aUQGbNrpSY0kG2qDsHEPQoerPAaiWnuiw==",
+    "@keri-ts/hosting@2.3.0": {
+      "integrity": "sha512-EvpfSsSVG5TnQkdIIdwAg3l2dMUxRygMDfTExGVpDzkJW50NstuuPk+5zSI3gFrPRDzF5tnSWHeDRQgBqrTulg==",
       "dependencies": [
         "@deno/shim-deno",
         "cesr-ts",
@@ -199,8 +199,8 @@
       "scripts": true,
       "bin": true
     },
-    "@keri-ts/observer@2.2.9": {
-      "integrity": "sha512-kkZWQhK2nZ6kUnw54dfuAugPwOS7HcHsWjHB+zQ/M1qV/zTA7X6VCtDszbbpfqXs5nPYfyCQwDrf74s5/I3Zhg==",
+    "@keri-ts/observer@2.2.10": {
+      "integrity": "sha512-ahFca7CJj2SQJeGmOXuNkxeY94dvEmscqnWY1BCisqS2QN9eiRjeIxe9FJDctN86ekuVm2M/aQT3j75skLyWGw==",
       "dependencies": [
         "@deno/shim-deno",
         "@keri-ts/hosting",
@@ -210,8 +210,8 @@
         "keri-ts"
       ]
     },
-    "@keri-ts/registrar@2.2.9": {
-      "integrity": "sha512-M2BWQAzWn6Ow2NwkZ+869zQi+PybJqMEyvCgX4czzzPzrSIzhKHbW/aoSnpSBr7znkhDRufl2GEwbd9HiQMj4w==",
+    "@keri-ts/registrar@2.2.10": {
+      "integrity": "sha512-a7tBdA/NrZi2kI02YWwleY52gSy/bZNSdmujCJj/x6hmbiBn3aWKWD2OWhLFoA9lVx1KuG/AhGJwggdXAtQHAQ==",
       "dependencies": [
         "@deno/shim-deno",
         "@keri-ts/hosting",
@@ -220,8 +220,8 @@
         "keri-ts"
       ]
     },
-    "@keri-ts/wallet@2.2.11": {
-      "integrity": "sha512-eVtDQlVoRbiSDOWly5UDcb4mPwgYDxHkfZrDQQKeieWDbSCS4cRCr7f7hU3+UxVCfVCRCYg09oqE8KOJkxSvWA==",
+    "@keri-ts/wallet@2.3.0": {
+      "integrity": "sha512-cgvVQePZaMiCfmYvPL+0LKTHTn2VVtfDZ4jn1S1UJdtMX7zEGOk54uUdsEtKtIA2AZdP73b0TdKHA41VnV+h3Q==",
       "dependencies": [
         "@deno/shim-deno",
         "cesr-ts",
@@ -378,8 +378,8 @@
         "@types/node@24.19.5"
       ]
     },
-    "@types/node@22.20.5": {
-      "integrity": "sha512-U2+DNr+wSjpsTS/wZGYHq7GcwfuSmKiKvoPvK22zwTlRhU91yOniN4qRR5KhIjvif7ysw/dz/hKmfDH0Ris4aA==",
+    "@types/node@22.20.8": {
+      "integrity": "sha512-HIbu2jGjtyPQptTmB/D/rtGXwdz5ZRxQ9AkMJCT/t7jNNg/+91X+pOBGV9/PC1Qt78QXrnptUfkssoDQyWgsAA==",
       "dependencies": [
         "undici-types@6.21.0"
       ]
@@ -549,8 +549,8 @@
         "cbor-extract"
       ]
     },
-    "cesr-ts@2.2.1": {
-      "integrity": "sha512-srxA5H1+5AN33qjgT6ubsZrtmnxrlWGPtjDH1+53xDo/kOQysmIaGM9iU/RE6XRfuMhYeGtZOpV6rQaNAlxbng==",
+    "cesr-ts@2.3.0": {
+      "integrity": "sha512-uAKOWSyskX1digQzBbdZPXbEnj/zwkB+sNqhK9ExNcB2t3zpCJTdlYyhS97xgnZz406b11gzED60A7ilXbkyMw==",
       "dependencies": [
         "@keri-ts/hash-wasm",
         "@msgpack/msgpack",
@@ -616,15 +616,14 @@
     "isexe@3.1.5": {
       "integrity": "sha512-6B3tLtFqtQS4ekarvLVMZ+X+VlvQekbe4taUkf/rhVO3d/h0M2rfARm/pXLcPEsjjMsFgrFgSrhQIxcSVrBz8w=="
     },
-    "keri-ts@2.2.11": {
-      "integrity": "sha512-rmm/Pv0YHsWbKPul+6X5g6+6Z2Hi6gmSQ2R6WhgS+onhfm3Zg2Fnq2xAAW6LyaUPD6kh8aDzGHzvLPWVFZmH6g==",
+    "keri-ts@2.3.0": {
+      "integrity": "sha512-RZa43Huy/3aChI3jeTxKuEu0GQyYdYZj2kIZpJjNAVrYPyLgccMjPsvClOnpEbzb5kVkP+Q6nkOOrwitxmlNBw==",
       "dependencies": [
         "@cfworker/json-schema",
         "@deno/shim-deno",
         "@inquirer/password",
         "@keri-ts/lmdb-js",
         "@msgpack/msgpack",
-        "@noble/hashes@1.8.0",
         "cbor-x",
         "cesr-ts",
         "effection"
@@ -943,31 +942,31 @@
   "workspace": {
     "dependencies": [
       "jsr:@std/testing@1.0.20",
-      "npm:@keri-ts/hosting@2.2.11",
-      "npm:@keri-ts/observer@2.2.9",
-      "npm:@keri-ts/registrar@2.2.9",
-      "npm:@keri-ts/wallet@2.2.11",
+      "npm:@keri-ts/hosting@2.3.0",
+      "npm:@keri-ts/observer@2.2.10",
+      "npm:@keri-ts/registrar@2.2.10",
+      "npm:@keri-ts/wallet@2.3.0",
       "npm:@noble/hashes@2.5.1",
-      "npm:cesr-ts@2.2.1",
+      "npm:cesr-ts@2.3.0",
       "npm:effection@3.6.0",
       "npm:fake-indexeddb@6.2.5",
-      "npm:keri-ts@2.2.11",
+      "npm:keri-ts@2.3.0",
       "npm:postgres@4.3.0",
       "npm:stripe@22.6.1"
     ],
     "packageJson": {
       "dependencies": [
-        "npm:@keri-ts/hosting@2.2.11",
-        "npm:@keri-ts/wallet@2.2.11",
+        "npm:@keri-ts/hosting@2.3.0",
+        "npm:@keri-ts/wallet@2.3.0",
         "npm:@noble/hashes@2.5.1",
         "npm:@playwright/test@1.62.1",
         "npm:@types/node@24.19.5",
         "npm:@types/react-dom@19.2.7",
         "npm:@types/react@19.2.18",
         "npm:@vitejs/plugin-react@6.1.1",
-        "npm:cesr-ts@2.2.1",
+        "npm:cesr-ts@2.3.0",
         "npm:effection@3.6.0",
-        "npm:keri-ts@2.2.11",
+        "npm:keri-ts@2.3.0",
         "npm:react-dom@19.2.8",
         "npm:react@19.2.8",
         "npm:typescript@7.0.2",

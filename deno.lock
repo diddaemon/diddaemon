@@ -12,7 +12,7 @@
     "jsr:@std/testing@1.0.20": "1.0.20",
     "npm:@keri-ts/hosting@2.3.0": "2.3.0",
     "npm:@keri-ts/lmdb-js@3.5.10-v1.2": "3.5.10-v1.2",
-    "npm:@keri-ts/observer@2.2.10": "2.2.10",
+    "npm:@keri-ts/observer@2.2.11": "2.2.11",
     "npm:@keri-ts/registrar@2.2.10": "2.2.10",
     "npm:@keri-ts/wallet@2.3.0": "2.3.0",
     "npm:@noble/hashes@2.5.1": "2.5.1",
@@ -199,8 +199,8 @@
       "scripts": true,
       "bin": true
     },
-    "@keri-ts/observer@2.2.10": {
-      "integrity": "sha512-ahFca7CJj2SQJeGmOXuNkxeY94dvEmscqnWY1BCisqS2QN9eiRjeIxe9FJDctN86ekuVm2M/aQT3j75skLyWGw==",
+    "@keri-ts/observer@2.2.11": {
+      "integrity": "sha512-oUJqjUHpGDScZmyuhZZPsp8mpitMxlz0TR2G6rJNRGmtQ/0VMCNTQvT+gi4F4plk4WM/YG0SXuql1eVeSo5XSg==",
       "dependencies": [
         "@deno/shim-deno",
         "@keri-ts/hosting",
@@ -943,7 +943,7 @@
     "dependencies": [
       "jsr:@std/testing@1.0.20",
       "npm:@keri-ts/hosting@2.3.0",
-      "npm:@keri-ts/observer@2.2.10",
+      "npm:@keri-ts/observer@2.2.11",
       "npm:@keri-ts/registrar@2.2.10",
       "npm:@keri-ts/wallet@2.3.0",
       "npm:@noble/hashes@2.5.1",

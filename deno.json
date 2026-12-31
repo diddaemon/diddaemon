@@ -29,7 +29,7 @@
     "keri-ts/db/indexeddb": "npm:keri-ts@2.3.0/db/indexeddb",
     "keri-ts/db/lmdb": "npm:keri-ts@2.3.0/db/lmdb",
     "@keri-ts/hosting": "npm:@keri-ts/hosting@2.3.0",
-    "@keri-ts/observer": "npm:@keri-ts/observer@2.2.10",
+    "@keri-ts/observer": "npm:@keri-ts/observer@2.2.11",
     "@keri-ts/registrar": "npm:@keri-ts/registrar@2.2.10",
     "@keri-ts/wallet": "npm:@keri-ts/wallet@2.3.0",
     "@keri-ts/wallet/web": "npm:@keri-ts/wallet@2.3.0/web",

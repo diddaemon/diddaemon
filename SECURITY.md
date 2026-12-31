@@ -124,10 +124,11 @@ other issuers' credential registries from the observer. The observer pulls the r
 seconds.
 
 diddaemon gives each credential its own registry, because keri-ts starts issuance of a blindable
-credential only from a registry with no updates. Each pull re-ingests the registrar's whole store,
-not just what is new: `@keri-ts/observer` 2.2.9 sends an empty `tels/bulk` query every time. The
-answer grows by about 1.4 KB for every credential ever issued, and the time to pull grows with the
-square of the number of registries.
+credential only from a registry with no updates. Each pull fetches the registrar's whole store, not
+just what is new. Since `@keri-ts/observer` 2.2.11 an answer identical to the last accepted one is
+not ingested again, but any change re-ingests the whole store. The answer grows by about 1.4 KB for
+every credential ever issued, and the time to ingest it grows with the square of the number of
+registries.
 
 Measured in-process on keri-ts 2.2.11 with `@keri-ts/observer` 2.2.9. The figures come from the
 upstream issue and were not measured again here:
@@ -145,8 +146,8 @@ data is older than the observer's freshness limit (15 seconds by default), and v
 `unavailable`. A verifier never answers `issued` for a credential whose state it cannot read, so
 this fails closed, but a revoked credential can still be accepted until the revocation arrives.
 
-The upstream issue is kentbull/keri-ts#1135, an incremental observer pull. It is not fixed in the
-keri-ts release this repository pins.
+The upstream issue is kentbull/keri-ts#1135, an incremental observer pull. It is not fixed: skipping
+unchanged answers removes the repeated cost at idle, not the cost of a pull that finds a change.
 
 ### 4. No independent review of custody and recovery
 
